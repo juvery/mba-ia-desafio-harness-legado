@@ -5,6 +5,7 @@ import { createApp } from './http/app'
 const app = createApp(services, env)
 
 function onListen() {
+  // scripts/subir.mjs espera esta linha no log: é a prova de que quem escuta na porta é esta API.
   console.log(`API no ar na porta ${env.port}`)
 }
 

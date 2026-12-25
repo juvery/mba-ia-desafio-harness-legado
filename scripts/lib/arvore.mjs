@@ -31,14 +31,19 @@ export function arvoreDoIndice() {
   return pasta
 }
 
-/** O que está na árvore de trabalho, com os arquivos novos e sem os ignorados. */
-export function arvoreDeTrabalho() {
-  const pasta = novaPasta()
+/** Copia para `destino` o que está na árvore de trabalho, com os arquivos novos e sem os ignorados. */
+export function copiarArquivos(destino) {
   for (const arquivo of git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
     if (!arquivo || !fs.existsSync(path.join(RAIZ, arquivo))) continue
-    fs.mkdirSync(path.dirname(path.join(pasta, arquivo)), { recursive: true })
-    fs.copyFileSync(path.join(RAIZ, arquivo), path.join(pasta, arquivo))
+    fs.mkdirSync(path.dirname(path.join(destino, arquivo)), { recursive: true })
+    fs.copyFileSync(path.join(RAIZ, arquivo), path.join(destino, arquivo))
   }
+}
+
+/** A árvore de trabalho, com as dependências desta cópia. */
+export function arvoreDeTrabalho() {
+  const pasta = novaPasta()
+  copiarArquivos(pasta)
   ligarDependencias(pasta)
   return pasta
 }

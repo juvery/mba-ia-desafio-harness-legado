@@ -1,10 +1,17 @@
 # Gates
 
-`node scripts/gates.mjs` roda todas as verificações em paralelo, não para na primeira falha e termina com uma linha por regra e arquivo. Não precisa de banco nem do ambiente no ar, só das dependências que a subida instala. Ferramenta que não roda conta como violação.
+`node scripts/gates.mjs` roda todas as verificações em paralelo, não para na primeira falha e termina com uma linha por violação. Não precisa de banco nem do ambiente no ar, só das dependências que a subida instala. Ferramenta que não roda conta como violação.
+
+A linha traz a regra, o arquivo, a posição, quando a ferramenta informa, e o detalhe. Três erros no mesmo arquivo dão três linhas, na ordem das regras, dos arquivos e das linhas. Na dependência sem uso, o nome dela vem logo depois do `package.json`:
+
+```
+G2 api/src/services/<arquivo>.ts - linha 2: 'primeiro' is assigned a value but never used. (@typescript-eslint/no-unused-vars)
+G10 api/package.json <dependência> - linha 24: dependência sem uso
+```
 
 | Regra | O que barra | Ferramenta |
 |---|---|---|
-| G1 | Erro de tipo em `api/` e `web/` | `tsc`, um projeto por pacote |
+| G1 | Erro de tipo em `api/` e `web/` | `tsc`, um projeto por pacote e o `api/tsconfig.vitest.json` para as configurações do Vitest |
 | G2 | Erro ou aviso de lint em `api/`, `web/` e `scripts/`, com variável, parâmetro ou import sem uso e `any` explícito | ESLint, em `eslint.config.mjs` |
 | G3 | Teste unitário da API falhando | Vitest, com o relator `scripts/gates/relator-vitest.mjs` |
 | G4 | `api/src/http/` importando Prisma ou repositório | Verificador próprio |
@@ -13,13 +20,17 @@
 | G7 | `openai` fora de `api/src/integrations/` | Verificador próprio |
 | G8 | `web/` importando arquivo de `api/` | Verificador próprio |
 | G9 | Import circular | Verificador próprio |
-| G10 | Arquivo, export ou dependência sem uso | knip, em `api/knip.json` e `web/knip.json` |
+| G10 | Arquivo, export ou dependência sem uso, inclusive export em arquivo de teste | knip, em `api/knip.json` e `web/knip.json` |
 | G11 | Endereço fixo no código ou no `docker-compose.yml` | Verificador próprio |
 | G12 | Prisma fora de `api/src/repositories/` | Verificador próprio |
 | G13 | Supressão de gate e teste desligado | Verificador próprio |
 | G14 | Documentação que cita o que não existe | Verificador próprio |
 
 O verificador próprio (`scripts/gates/arquitetura.mjs`) lê a árvore sintática de cada arquivo com o compilador do TypeScript. Assim ele conta toda forma de importar, inclusive as que somem do JavaScript gerado: `import type`, `import('x').Tipo`, `export from`, `require` e `import()`.
+
+Quando o destino do import ou a chave lida não está escrito ali mesmo, `scripts/gates/simbolos.mjs` segue o nome pelo símbolo que o TypeScript dá a ele: constante, apelido, desestruturação, chave computada e valor vindo de outro arquivo. Por isso `const { ['env']: v } = process` e `import(pacote)`, com `pacote` valendo `'openai'`, contam, e uma variável local chamada `process` não conta. Um `import()` cujo destino só se conhece em execução não é acusado.
+
+Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `web/dist/`. Uma pasta `dist` dentro de `src` é código como outro qualquer.
 
 ## As regras próprias
 
@@ -47,7 +58,7 @@ Ele confere o conteúdo do índice, não o da pasta: erro que entrou com `git ad
 
 ## Testar os próprios gates
 
-Uma opção errada desliga uma regra sem aviso. Depois de mexer em `scripts/gates.mjs`, `scripts/gates/`, `eslint.config.mjs`, `tsconfig.json` ou `knip.json`, rode os dois:
+Uma opção errada desliga uma regra sem aviso. Depois de mexer em `scripts/gates.mjs`, `scripts/gates/`, `eslint.config.mjs`, `tsconfig.json`, `knip.json` ou `.gitignore`, rode os dois:
 
 ```bash
 node scripts/testar-gates.mjs

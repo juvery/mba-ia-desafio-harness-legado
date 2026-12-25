@@ -1,10 +1,17 @@
 // Violações escritas de várias formas, para provar que cada gate reconhece a regra e não só o exemplo do kit.
 // `cita` é o que precisa estar na linha da regra; `passa` marca código legítimo que o gate não pode acusar.
+// `espera` cobra a lista inteira: quantas linhas de cada regra e arquivo, o que elas dizem, e nenhuma outra.
 const servico = 'api/src/services/caso.ts'
 const rota = 'api/src/http/caso.ts'
 const front = 'web/src/caso.ts'
 const um = (regra, nome, arquivo, codigo) => ({ regra, nome, arquivos: { [arquivo]: codigo }, cita: arquivo })
 const passa = (regra, nome, arquivo, codigo) => ({ ...um(regra, nome, arquivo, codigo), passa: true })
+
+// Um teste que usa o serviço do caso: sem órfão, a G10 não mascara a regra que está sendo testada.
+const teste = 'api/src/services/caso.test.ts'
+const testeQueUsa = "import { expect, it } from 'vitest'\nimport { f } from './caso'\nit('usa', () => expect(typeof f).toBe('function'))\n"
+const testeCom = (codigo) => `import { expect, it } from 'vitest'\n${codigo}it('soma', () => expect(1 + 1).toBe(2))\n`
+const erroDeTipo = "\nconst tempo: number = 'lento'\nvoid tempo\n"
 
 export const CASOS = [
   um('G1', 'argumento errado', servico, "export const n = Math.max('1')\n"),
@@ -12,6 +19,12 @@ export const CASOS = [
   um('G1', 'propriedade que falta, em tsx', 'web/src/caso.tsx', 'const P = (p: { nome: string }) => <b>{p.nome}</b>\nexport const x = <P />\n'),
   um('G1', 'retorno undefined em config', 'api/src/config/caso.ts', 'export function f(a: number): number {\n  if (a) return 1\n}\n'),
   um('G1', 'declaração .d.ts com tipo inexistente', 'api/src/domain/caso.d.ts', 'export declare const x: TipoQueNaoExiste\n'),
+
+  { regra: 'G1', nome: 'configuração do Vitest', acrescenta: { 'api/vitest.config.mts': erroDeTipo }, espera: [{ regra: 'G1', cita: 'api/vitest.config.mts', diz: ['TS2322'] }] },
+  { regra: 'G1', nome: 'configuração do Vitest de integração', acrescenta: { 'api/vitest.integration.config.mts': erroDeTipo }, espera: [{ regra: 'G1', cita: 'api/vitest.integration.config.mts', diz: ['TS2322'] }] },
+  um('G1', 'opção errada na configuração do Vitest', 'api/vitest.config.mts', "import { defineConfig } from 'vitest/config'\nexport default defineConfig({ test: { include: 123 } })\n"),
+  { regra: 'G1', nome: 'dois erros no mesmo arquivo', arquivos: { [servico]: "export const a: number = 'x'\nexport const b: string = 1\n" }, espera: [{ regra: 'G1', cita: servico, diz: ['linha 1: TS2322', 'linha 2: TS2322'] }] },
+  um('G1', 'subpasta dist de fonte', 'api/src/services/dist/caso.ts', "export const n: number = 'a'\n"),
 
   um('G2', 'as any', servico, 'export const f = (v: unknown) => (v as any).nome\n'),
   um('G2', 'any em genérico', front, 'export const lista: Array<Record<string, any>> = []\n'),
@@ -23,6 +36,23 @@ export const CASOS = [
   um('G2', 'supressão não desliga a regra', servico, '/* eslint' + '-disable */\nexport const f = (v: any) => v\n'),
   um('G2', 'arquivo .mts', 'api/src/services/caso.mts', 'const sobra = 1\nexport const x = 2\n'),
   um('G2', 'Date.now() em script do harness', 'scripts/caso.mjs', 'export const agora = Date.now()\n'),
+  um('G2', 'subpasta dist de fonte', 'web/src/utils/dist/caso.ts', 'const sobra = 1\nexport const x = 2\n'),
+  {
+    regra: 'G2',
+    so: 'G2,G10',
+    nome: 'três violações e um arquivo sem uso, uma linha para cada',
+    arquivos: { [servico]: 'export function f(valor: any) {\n  const primeiro = 1\n  const segundo = 2\n  return valor\n}\n' },
+    espera: [
+      { regra: 'G2', cita: servico, diz: ['linha 1: Unexpected any', "linha 2: 'primeiro'", "linha 3: 'segundo'"] },
+      { regra: 'G10', cita: servico, diz: ['arquivo sem uso'] },
+    ],
+  },
+  {
+    regra: 'G2',
+    nome: 'só as linhas da regra pedida em --so',
+    arquivos: { [servico]: 'export function f(valor: any) {\n  const primeiro = 1\n  const segundo = 2\n  return valor\n}\n' },
+    espera: [{ regra: 'G2', cita: servico, diz: ['linha 1:', 'linha 2:', 'linha 3:'] }],
+  },
   passa('G2', 'parâmetro obrigatório com _', servico, 'export const f = (_a: number, b: number) => b\n'),
 
   um('G3', 'asserção falha', 'api/src/domain/caso.test.ts', "import { expect, it } from 'vitest'\nit('x', () => expect([1]).toContain(2))\n"),
@@ -31,6 +61,9 @@ export const CASOS = [
   um('G3', 'promessa rejeitada solta', 'api/src/services/caso.test.ts', "import { it } from 'vitest'\nit('x', async () => {\n  void Promise.reject(new Error('solta'))\n  await new Promise((r) => setTimeout(r, 20))\n})\n"),
   um('G3', 'arquivo sem teste', 'api/src/services/caso.test.ts', 'export {}\n'),
   um('G3', 'it.only', 'api/src/services/caso.test.ts', "import { it } from 'vitest'\nit.only('x', () => {})\n"),
+
+  um('G3', 'subpasta dist de fonte', 'api/src/services/dist/caso.test.ts', "import { expect, it } from 'vitest'\nit('x', () => expect(1).toBe(2))\n"),
+  { regra: 'G3', nome: 'dois testes falhando no mesmo arquivo', arquivos: { [teste]: "import { expect, it } from 'vitest'\nit('um', () => expect(1).toBe(2))\nit('dois', () => expect(1).toBe(3))\n" }, espera: [{ regra: 'G3', cita: teste, diz: ['falhou: um', 'falhou: dois'] }] },
 
   um('G4', 'import de tipo do Prisma', rota, "import type { User } from '@prisma/client'\nexport type U = User\n"),
   um('G4', 'type dentro das chaves', rota, "import { type UserRepository } from '../repositories/user-repository'\nexport type U = UserRepository\n"),
@@ -59,6 +92,39 @@ export const CASOS = [
   passa('G5', 'config', 'api/src/config/caso.ts', 'export const x = process.env.PORT\n'),
   passa('G5', 'comentário, texto e outro env', servico, "// process.env\nexport const x = 'process.env'\nexport const y = { env: 1 }.env\nexport const z = process.pid\n"),
 
+  um('G5', 'chave computada na desestruturação', servico, "const { ['env']: vars } = process\nexport const x = vars.PORT\n"),
+  um('G5', 'chave com as const', servico, "export const x = process['env' as const].PORT\n"),
+  um('G5', 'chave numa constante', servico, "const chave = 'env'\nexport const x = process[chave].PORT\n"),
+  um('G5', 'chave montada por partes', servico, "const inicio = 'en'\nexport const x = process[`${inicio}v`].PORT\n"),
+  um('G5', 'import() de node:process', servico, "export const f = async () => {\n  const { env } = await import('node:process')\n  return env.PORT\n}\n"),
+  um('G5', 'import() com then', servico, "export const f = () => import('node:process').then(({ env }) => env.PORT)\n"),
+  um('G5', 'require de process', servico, "export const x = require('process').env.PORT\n"),
+  um('G5', 'desestruturação em dois níveis', servico, 'const { process: { env } } = globalThis\nexport const x = env.PORT\n'),
+  um('G5', 'atribuição com desestruturação', servico, 'let vars\n;({ env: vars } = process)\nexport const x = vars\n'),
+  um('G5', 'apelido atribuído depois', servico, 'let p\nexport const f = () => p.env.PORT\np = process\n'),
+  { regra: 'G5', nome: 'apelido vindo de outro arquivo', arquivos: { 'api/src/domain/caso-p.ts': 'export const p = process\n', [servico]: "import { p } from '../domain/caso-p'\nexport const x = p.env.PORT\n" }, cita: servico },
+  um('G5', 'reexporta de node:process', servico, "export { env } from 'node:process'\n"),
+  um('G5', 'process redeclarado só no tipo', servico, 'declare const process: { env: Record<string, string> }\nexport const x = process.env.PORT\n'),
+  um('G5', 'chave computada no front', front, "const { ['env']: vars } = import.meta\nexport const x = vars.MODE\n"),
+  um('G5', 'apelido de import.meta no front', front, 'const meta = import.meta\nexport const x = meta.env.MODE\n'),
+  um('G5', 'subpasta dist da API', 'api/src/services/dist/caso.ts', 'export const x = process.env.AI_MODE\n'),
+  um('G5', 'subpasta dist do front', 'web/src/utils/dist/caso.ts', 'export const x = import.meta.env.MODE\n'),
+  { regra: 'G5', nome: 'duas leituras no mesmo arquivo', arquivos: { [servico]: 'export const a = process.env.A\nexport const b = process.env.B\n' }, espera: [{ regra: 'G5', cita: servico, diz: ['linha 1:', 'linha 2:'] }] },
+  {
+    regra: 'G5',
+    so: 'G5,G6,G7',
+    nome: 'três regras no mesmo arquivo, por chave e por constante',
+    arquivos: { [servico]: "const { ['env']: vars } = process\nconst http = 'express'\nconst ia = 'openai'\nexport const f = async () => [vars.NODE_ENV, await import(http), await import(ia)]\n", [teste]: testeQueUsa },
+    espera: [
+      { regra: 'G5', cita: servico, diz: ['linha 1:'] },
+      { regra: 'G6', cita: servico, diz: ['"express"'] },
+      { regra: 'G7', cita: servico, diz: ['"openai"'] },
+    ],
+  },
+  passa('G5', 'process local, de outra coisa', servico, 'export function f(process: { env: string }) {\n  return process.env\n}\nexport const g = () => {\n  const process = { env: 1 }\n  const { env } = process\n  return env + process.env\n}\n'),
+  passa('G5', 'chave desconhecida, objeto comum e ciclo de constantes', servico, "const outro = { process: { env: 1 }, ['env']: 2 }\nexport const x = outro.process.env + outro['env']\nexport const f = (k: 'pid') => process[k]\nvar a = b\nvar b = a\nexport const y = process[a]\n"),
+  passa('G5', 'chave computada em config', 'web/src/config/caso.ts', "const { ['env']: vars } = import.meta\nexport const x = vars.MODE\n"),
+
   um('G6', 'require de multer', servico, "export const m = require('multer')\n"),
   um('G6', 'tipo embutido', servico, "export type R = import('express').Request\n"),
   um('G6', 'reexporta de http', servico, "export type { Auth } from '../http/middlewares/auth'\n"),
@@ -67,9 +133,23 @@ export const CASOS = [
   um('G6', 'referência de tipos', servico, '/// <reference types="express" />\nexport const x = 1\n'),
   um('G6', 'subpasta de services', 'api/src/services/a/caso.ts', "import type { Auth } from '../../http/middlewares/auth'\nexport type A = Auth\n"),
 
+  um('G6', 'import() com constante', servico, "const pacote = 'express'\nexport const f = () => import(pacote)\n"),
+  um('G6', 'import() com constante entre parênteses e as const', servico, "const pacote = ('express' as const)\nexport const f = () => import((pacote))\n"),
+  um('G6', 'import() com constante de objeto', servico, "const pacotes = { http: 'multer' }\nexport const f = () => import(pacotes.http)\n"),
+  um('G6', 'import() com escolha', servico, "export const f = (x: boolean) => import(x ? 'express' : 'zod')\n"),
+  um('G6', 'import() de http com constante', servico, "const alvo = '../http/errors'\nexport const f = () => import(alvo)\n"),
+  um('G6', 'subpasta dist', 'api/src/services/dist/caso.ts', "import type { Request } from 'express'\nexport type R = Request\n"),
+  passa('G6', 'mesmo nome em outro escopo, e destino desconhecido', servico, "export const f = () => {\n  const pacote = 'express'\n  return pacote\n}\nexport const g = () => {\n  const pacote = 'zod'\n  return import(pacote)\n}\nexport const h = (pacote: string) => import(pacote)\n// import('express')\n"),
+
   um('G7', 'subcaminho', 'api/src/jobs/caso.ts', "import { APIError } from 'openai/error'\nexport const x = APIError\n"),
   um('G7', 'import de tipo', 'api/src/domain/caso.ts', "import type OpenAI from 'openai'\nexport type O = OpenAI\n"),
   um('G7', 'import() em main', 'api/src/caso.ts', "export const f = () => import('openai')\n"),
+  um('G7', 'require com constante', servico, "const ia = 'openai'\nexport const x = require(ia)\n"),
+  um('G7', 'require com outro nome', servico, "const carregar = require\nexport const x = carregar('openai')\n"),
+  um('G7', 'createRequire', servico, "import { createRequire } from 'node:module'\nconst carregar = createRequire(__filename)\nexport const x = carregar('openai')\n"),
+  { regra: 'G7', nome: 'constante de outro arquivo', arquivos: { 'api/src/domain/caso-ia.ts': "export const IA = 'openai'\n", [servico]: "import { IA } from '../domain/caso-ia'\nexport const f = () => import(IA)\n" }, cita: servico },
+  passa('G7', 'require que é outra função', servico, 'const require = (nome: string) => nome\nexport const x = require(\'openai\')\n'),
+  passa('G7', 'integrations, com constante', 'api/src/integrations/caso.ts', "const ia = 'openai'\nexport const f = () => import(ia)\n"),
   passa('G7', 'integrations', 'api/src/integrations/caso.ts', "import OpenAI from 'openai'\nexport const x = OpenAI\n"),
 
   um('G8', "import('x').Tipo", front, "export type T = import('../../api/src/domain/ticket').Ticket\n"),
@@ -86,6 +166,7 @@ export const CASOS = [
     arquivos: { 'web/src/ca.ts': "export { b } from './cb'\n", 'web/src/cb.ts': "export const b = () => import('./cc')\n", 'web/src/cc.ts': "import { b } from './ca'\nexport const c = b\n" },
     cita: 'web/src/cb.ts',
   },
+  { regra: 'G9', nome: 'import() com constante', arquivos: { 'api/src/domain/ca.ts': "const alvo = './cb'\nexport const b = () => import(alvo)\n", 'api/src/domain/cb.ts': "import { b } from './ca'\nexport const c = b\n" }, cita: 'api/src/domain/cb.ts' },
   um('G9', 'importa a si mesmo', servico, "import * as eu from './caso'\nexport const x: unknown = eu\n"),
 
   um('G10', 'tipo exportado sem uso', servico, 'export type Sobra = string\n'),
@@ -96,6 +177,25 @@ export const CASOS = [
   { regra: 'G10', nome: 'dependência opcional', dependencia: ['api', 'optionalDependencies', 'left-pad'], cita: 'api/package.json left-pad' },
   { regra: 'G10', nome: 'dependência par', dependencia: ['api', 'peerDependencies', 'left-pad'], cita: 'api/package.json left-pad' },
   { regra: 'G10', nome: 'pacote de tipos sem uso', dependencia: ['api', 'devDependencies', '@types/lodash'], cita: 'api/package.json @types/lodash' },
+
+  {
+    regra: 'G10',
+    so: 'G3,G10',
+    nome: 'exports sem uso num teste que passa',
+    arquivos: { [teste]: testeCom('export type TipoSemUso = number\nexport const valorSemUso = 10\n') },
+    espera: [{ regra: 'G10', cita: teste, diz: ['export sem uso: valorSemUso', 'export de tipo sem uso: TipoSemUso'] }],
+  },
+  { regra: 'G10', nome: 'export sem uso num teste de integração', arquivos: { 'api/test/integration/caso.test.ts': testeCom('export const valorSemUso = 10\n') }, espera: [{ regra: 'G10', cita: 'api/test/integration/caso.test.ts', diz: ['valorSemUso'] }] },
+  passa('G10', 'teste sem export', teste, testeCom('')),
+  { regra: 'G10', nome: 'export de teste usado por outro teste', passa: true, arquivos: { [teste]: testeCom('export const valor = 10\n'), 'api/src/services/caso-b.test.ts': "import { expect, it } from 'vitest'\nimport { valor } from './caso.test'\nit('usa', () => expect(valor).toBe(10))\n" } },
+  um('G10', 'arquivo sem uso em subpasta dist da API', 'api/src/services/dist/caso.ts', 'export const x = 1\n'),
+  um('G10', 'arquivo sem uso em subpasta dist do front', 'web/src/utils/dist/caso.ts', 'export const x = 1\n'),
+  {
+    regra: 'G10',
+    nome: 'o Git só ignora a saída dos builds',
+    ignorados: { 'api/dist/main.js': true, 'web/dist/index.html': true, 'web/node_modules/x/dist/index.js': true, 'api/src/services/dist/caso.ts': false, 'web/src/utils/dist/caso.ts': false },
+  },
+  { regra: 'G10', so: 'G2,G5,G10', nome: 'saída dos builds fora da análise', passa: true, arquivos: { 'api/dist/caso.js': 'const sobra = process.env.X\n', 'web/dist/assets/caso.js': 'const sobra = 1\n' } },
 
   um('G11', 'endereço em template', servico, 'export const u = (p: number) => `http://localhost:${p}/api`\n'),
   um('G11', 'valor padrão na configuração', 'web/src/config/caso.ts', "export const u = import.meta.env.VITE_API_URL || 'http://localhost:4000'\n"),

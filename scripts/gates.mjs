@@ -33,21 +33,25 @@ function rodar(pasta, executavel, args, env = {}) {
   })
 }
 
+// As configurações do Vitest são módulos ES que só o empacotador resolve: com as opções da API, os tipos delas não carregam.
+const PROJETOS_TS = [['api', 'tsconfig.json'], ['api', 'tsconfig.vitest.json'], ['web', 'tsconfig.json']]
+
 async function tipos() {
-  const porPacote = PACOTES.map(async (pacote) => {
+  const porProjeto = PROJETOS_TS.map(async ([pacote, projeto]) => {
     // skipLibCheck desliga a checagem de todo .d.ts, inclusive dos nossos: aqui ele fica desligado e o erro de biblioteca é descartado.
-    const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '--skipLibCheck', 'false', '-p', 'tsconfig.json'])
+    const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '--skipLibCheck', 'false', '-p', projeto])
     const violacoes = []
     let deBiblioteca = 0
     for (const linha of saida.split('\n')) {
-      const partes = linha.match(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/)
+      const partes = linha.match(/^(.+?)\((\d+),\d+\): error (TS\d+: .*)$/)
       if (partes?.[1].includes('node_modules/')) deBiblioteca++
-      else if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), detalhe: partes[2] })
+      else if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), linha: Number(partes[2]), detalhe: partes[3] })
+      else if (/^error TS\d+/.test(linha)) throw new Error(`tsc em ${pacote}/${projeto}: ${linha}`)
     }
-    if (codigo !== 0 && violacoes.length === 0 && deBiblioteca === 0) throw new Error(`tsc em ${pacote}/: ${saida || erro}`)
+    if (codigo !== 0 && violacoes.length === 0 && deBiblioteca === 0) throw new Error(`tsc em ${pacote}/${projeto}: ${saida || erro}`)
     return violacoes
   })
-  return (await Promise.all(porPacote)).flat()
+  return (await Promise.all(porProjeto)).flat()
 }
 
 async function lint() {
@@ -60,7 +64,7 @@ async function lint() {
     throw new Error(`eslint: ${erro || saida}`)
   }
   const violacoes = relatorio.flatMap((arquivo) =>
-    arquivo.messages.map((m) => ({ regra: 'G2', arquivo: relativo(arquivo.filePath), detalhe: `linha ${m.line ?? '?'}: ${m.message} (${m.ruleId ?? 'erro de sintaxe'})` })),
+    arquivo.messages.map((m) => ({ regra: 'G2', arquivo: relativo(arquivo.filePath), linha: m.line, detalhe: `${m.message} (${m.ruleId ?? 'erro de sintaxe'})` })),
   )
   if (codigo !== 0 && violacoes.length === 0) throw new Error(`eslint: ${erro}`)
   return violacoes
@@ -77,7 +81,7 @@ async function testes() {
   if (total === 0 && falhas.length === 0) throw new Error('vitest: nenhum teste encontrado em api/src/')
   if (codigo !== 0 && falhas.length === 0) throw new Error(`vitest: ${erro || saida}`)
   contagens.G3 = `${total} testes`
-  return falhas.map((f) => ({ regra: 'G3', arquivo: f.arquivo ? relativo(f.arquivo) : 'api/src', detalhe: f.detalhe }))
+  return falhas.map((f) => ({ regra: 'G3', arquivo: f.arquivo ? relativo(f.arquivo) : 'api/src', linha: f.linha, detalhe: f.detalhe }))
 }
 
 const DO_KNIP = {
@@ -104,13 +108,12 @@ async function semUso() {
     const violacoes = []
     for (const item of relatorio.issues) {
       for (const [tipo, rotulo] of Object.entries(DO_KNIP)) {
-        const nomes = (item[tipo] ?? []).flat().map((x) => x.name)
-        if (nomes.length === 0) continue
-        const ehDependencia = tipo.endsWith('ependencies')
-        const detalhe = tipo === 'files' ? rotulo : `${rotulo}: ${nomes.join(', ')}`
-        // Dependência: uma linha por pacote, com o nome logo depois do arquivo.
-        if (ehDependencia) for (const nome of nomes) violacoes.push({ regra: 'G10', arquivo: `${relativo(item.file, path.join(RAIZ, pacote))} ${nome}`, detalhe: rotulo })
-        else violacoes.push({ regra: 'G10', arquivo: relativo(item.file, path.join(RAIZ, pacote)), detalhe })
+        for (const { name: nome, line: linha } of (item[tipo] ?? []).flat()) {
+          const arquivo = relativo(item.file, path.join(RAIZ, pacote))
+          // Dependência: o nome vem logo depois do arquivo.
+          if (tipo.endsWith('ependencies')) violacoes.push({ regra: 'G10', arquivo: `${arquivo} ${nome}`, linha, detalhe: rotulo })
+          else violacoes.push({ regra: 'G10', arquivo, linha, detalhe: tipo === 'files' ? rotulo : `${rotulo}: ${nome}` })
+        }
       }
     }
     if (codigo !== 0 && violacoes.length === 0) throw new Error(`knip em ${pacote}/: ${erro || saida}`)
@@ -178,22 +181,16 @@ for (const r of resultados) {
   for (const v of r.violacoes) if (v.completo) console.log(v.completo)
 }
 
-// Uma linha por regra e arquivo, na ordem das regras.
-const linhas = new Map()
-for (const { regra, arquivo, detalhe } of resultados.flatMap((r) => r.violacoes)) {
-  const chave = `${regra} ${arquivo}`
-  linhas.set(chave, [...(linhas.get(chave) ?? []), detalhe])
-}
-const numero = (chave) => Number(chave.match(/^G(\d+)/)[1])
-const ordenadas = [...linhas].sort(([a], [b]) => numero(a) - numero(b) || a.localeCompare(b))
+// Uma linha por violação, na ordem das regras, dos arquivos e das linhas: a mesma árvore dá sempre a mesma lista.
+const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const violacoes = resultados.flatMap((r) => r.violacoes)
+violacoes.sort((a, b) => Number(a.regra.slice(1)) - Number(b.regra.slice(1)) || comparar(a.arquivo, b.arquivo) || (a.linha ?? 0) - (b.linha ?? 0) || comparar(a.detalhe, b.detalhe))
 
 console.log()
-if (ordenadas.length === 0) {
+if (violacoes.length === 0) {
   console.log('Gates: nenhuma violação.')
 } else {
-  console.log(`Violações (${ordenadas.length}):`)
-  for (const [chave, detalhes] of ordenadas) {
-    console.log(`${chave} - ${primeiraLinha(detalhes[0])}${detalhes.length > 1 ? ` (e mais ${detalhes.length - 1})` : ''}`)
-  }
+  console.log(`Violações (${violacoes.length}):`)
+  for (const { regra, arquivo, linha, detalhe } of violacoes) console.log(`${regra} ${arquivo} - ${linha ? `linha ${linha}: ` : ''}${primeiraLinha(detalhe)}`)
   process.exitCode = 1
 }

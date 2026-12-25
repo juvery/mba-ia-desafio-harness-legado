@@ -20,7 +20,26 @@ function rodarGates(pasta, regra) {
   })
 }
 
+const daRegra = (linhas, regra, cita) => linhas.filter((linha) => linha.startsWith(`${regra} ${cita} `))
+
+/** Confere a lista final inteira: cada trecho esperado numa linha só sua, e nenhuma linha a mais. */
+function listaCerta(linhas, espera) {
+  const total = espera.reduce((soma, { diz }) => soma + diz.length, 0)
+  const achados = linhas.filter((linha) => /^G\d+ /.test(linha)).length
+  return achados === total && espera.every(({ regra, cita, diz }) => {
+    const minhas = daRegra(linhas, regra, cita)
+    return minhas.length === diz.length && diz.every((trecho) => minhas.filter((linha) => linha.includes(trecho)).length === 1)
+  })
+}
+
+/** O que o .gitignore esconde some do commit e do hook: só pode ser o que é instalado ou gerado. */
+function ignoradosCertos(ignorados) {
+  const errados = Object.entries(ignorados).filter(([arquivo, sim]) => executar('git', ['check-ignore', '-q', '--no-index', arquivo]).ok !== sim)
+  return { certo: errados.length === 0, saida: errados.map(([arquivo, sim]) => `${arquivo} ${sim ? 'devia' : 'não devia'} ser ignorado`).join('\n') }
+}
+
 async function testar(caso) {
+  if (caso.ignorados) return ignoradosCertos(caso.ignorados)
   const pasta = arvoreDeTrabalho()
   try {
     for (const [arquivo, codigo] of Object.entries(caso.arquivos ?? {})) {
@@ -40,9 +59,10 @@ async function testar(caso) {
       conteudo[grupo] = { ...conteudo[grupo], [nome]: '1.0.0' }
       fs.writeFileSync(arquivo, JSON.stringify(conteudo, null, 2))
     }
-    const { codigo, saida } = await rodarGates(pasta, caso.regra)
-    const citou = saida.split('\n').some((linha) => linha.startsWith(`${caso.regra} ${caso.cita} `))
-    return { certo: caso.passa ? codigo === 0 : codigo === 1 && citou, saida }
+    const { codigo, saida } = await rodarGates(pasta, caso.so ?? caso.regra)
+    const linhas = saida.split('\n')
+    if (caso.passa) return { certo: codigo === 0, saida }
+    return { certo: codigo === 1 && (caso.espera ? listaCerta(linhas, caso.espera) : daRegra(linhas, caso.regra, caso.cita).length > 0), saida }
   } finally {
     fs.rmSync(pasta, { recursive: true, force: true })
   }

@@ -5,14 +5,16 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as esperar } from 'node:timers/promises'
+import { portaPreferida } from './portas.mjs'
 
 export const RAIZ = fs.realpathSync(path.resolve(import.meta.dirname, '../..'))
 // O caminho identifica a cópia. O nome da pasta sozinho não serve: dois clones podem se chamar "balcao".
-const HASH = crypto.createHash('sha256').update(RAIZ).digest('hex').slice(0, 8)
+export const hashDaCopia = (raiz) => crypto.createHash('sha256').update(raiz).digest('hex').slice(0, 8)
+const HASH = hashDaCopia(RAIZ)
 const NOME = path.basename(RAIZ).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
 
 export const PROJETO = ['balcao', NOME, HASH].filter(Boolean).join('-')
-export const PORTA_INICIAL = 20000 + (parseInt(HASH, 16) % 5000) * 2
+export const PORTA_PREFERIDA = portaPreferida(HASH)
 export const ESTADO = path.join(RAIZ, '.balcao')
 export const LOGS = path.join(ESTADO, 'logs')
 export const DADOS = path.join(RAIZ, 'dados')

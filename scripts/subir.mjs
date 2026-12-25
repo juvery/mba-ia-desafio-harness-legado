@@ -3,26 +3,48 @@
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import net from 'node:net'
 import path from 'node:path'
 import { setTimeout as esperar } from 'node:timers/promises'
-import { parseEnv } from 'node:util'
-import { ANEXOS, compose, encerrarProcessos, ErroDeAmbiente, ESTADO, executar, exigirDocker, exigirNode, LOGS, MARCA, PORTA_INICIAL, principal, PROJETO, RAIZ } from './lib/copia.mjs'
+import { parseEnv, stripVTControlCharacters } from 'node:util'
+import { ANEXOS, compose, encerrarProcessos, ErroDeAmbiente, ESTADO, executar, exigirDocker, exigirNode, LOGS, MARCA, PORTA_PREFERIDA, principal, PROJETO, RAIZ } from './lib/copia.mjs'
+import { HOST, reservarPar } from './lib/portas.mjs'
 
-const HOST = '127.0.0.1'
+const TENTATIVAS = 5
+const PORTAS_SALVAS = path.join(ESTADO, 'portas.json')
 const naRaiz = (...partes) => path.join(RAIZ, ...partes)
 const passo = (texto) => console.log(`- ${texto}`)
 
-function fimDoLog(nome, linhas = 25) {
-  return fs.readFileSync(path.join(LOGS, `${nome}.log`), 'utf8').trimEnd().split('\n').slice(-linhas).join('\n')
+/** Outro processo ficou com a porta entre a escolha e a subida do serviço: cabe tentar outro par. */
+class PortaPerdida extends ErroDeAmbiente {}
+
+const lerLog = (nome) => stripVTControlCharacters(fs.readFileSync(path.join(LOGS, `${nome}.log`), 'utf8'))
+const fimDoLog = (nome, linhas = 25) => lerLog(nome).trimEnd().split('\n').slice(-linhas).join('\n')
+
+let interrompida = false
+const emAndamento = new Set()
+
+/** Ctrl+C ou kill no meio da subida: o que ela iniciou não fica para trás. A reserva das portas cai com o processo. */
+function encerrarSeInterromper() {
+  for (const [sinal, codigo] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+    process.once(sinal, async () => {
+      interrompida = true
+      for (const processo of emAndamento) processo.kill()
+      await encerrarProcessos()
+      console.error(`\nSubida interrompida (${sinal}).`)
+      process.exit(codigo)
+    })
+  }
 }
 
 /** Roda um comando até o fim, com a saída num log, e só mostra a saída se ele falhar. */
 function rodar(nome, comando, args, opcoes = {}) {
+  if (interrompida) return Promise.reject(new ErroDeAmbiente('subida interrompida'))
   const log = fs.openSync(path.join(LOGS, `${nome}.log`), 'w')
   return new Promise((resolve, reject) => {
     const falhou = (motivo) => reject(new ErroDeAmbiente(`${nome}: ${motivo}\n${fimDoLog(nome)}`))
     const processo = spawn(comando, args, { cwd: RAIZ, stdio: ['ignore', log, log], ...opcoes })
+    emAndamento.add(processo)
+    processo.on('exit', () => emAndamento.delete(processo))
     processo.on('error', (erro) => falhou(erro.message))
     processo.on('close', (codigo) => (codigo === 0 ? resolve() : falhou(`saiu com código ${codigo}`)))
   }).finally(() => fs.closeSync(log))
@@ -70,42 +92,11 @@ async function subirBanco() {
   return porta
 }
 
-function alguemAtende(host, porta) {
-  return new Promise((resolve) => {
-    const conexao = net.connect({ host, port: porta, timeout: 500 })
-    const fim = (resposta) => {
-      conexao.destroy()
-      resolve(resposta)
-    }
-    conexao.on('connect', () => fim(true)).on('error', () => fim(false)).on('timeout', () => fim(true))
-  })
-}
-
-async function portaLivre(porta) {
-  // A conexão pega quem escuta em todas as interfaces, que no macOS não impede um segundo bind em 127.0.0.1.
-  if ((await alguemAtende('127.0.0.1', porta)) || (await alguemAtende('::1', porta))) return false
-  return new Promise((resolve) => {
-    const servidor = net.createServer()
-    servidor.on('error', () => resolve(false)).listen(porta, HOST, () => servidor.close(() => resolve(true)))
-  })
-}
-
-async function escolherPortas() {
-  const arquivo = path.join(ESTADO, 'portas.json')
-  const candidatas = []
-  if (fs.existsSync(arquivo)) {
-    const salvas = JSON.parse(fs.readFileSync(arquivo, 'utf8'))
-    // Pasta copiada com cp leva o estado da original junto: as portas dela não valem aqui.
-    if (salvas.raiz === RAIZ) candidatas.push(salvas.api)
-  }
-  for (let i = 0; i < 100; i++) candidatas.push(PORTA_INICIAL + i * 2)
-  for (const api of candidatas) {
-    if ((await portaLivre(api)) && (await portaLivre(api + 1))) {
-      fs.writeFileSync(arquivo, JSON.stringify({ raiz: RAIZ, api, web: api + 1 }))
-      return { api, web: api + 1 }
-    }
-  }
-  throw new ErroDeAmbiente(`Não achei duas portas livres a partir da ${PORTA_INICIAL}`)
+function portaSalva() {
+  if (!fs.existsSync(PORTAS_SALVAS)) return undefined
+  const salvas = JSON.parse(fs.readFileSync(PORTAS_SALVAS, 'utf8'))
+  // Pasta copiada com cp leva o estado da original junto: as portas dela não valem aqui.
+  return salvas.raiz === RAIZ ? salvas.api : undefined
 }
 
 function gravarEnv(arquivo, comentario, valores) {
@@ -113,8 +104,7 @@ function gravarEnv(arquivo, comentario, valores) {
   fs.writeFileSync(naRaiz(arquivo), `# ${comentario}\n${Object.entries(valores).map(([k, v]) => `${k}=${aspas(String(v))}\n`).join('')}`)
 }
 
-function configurar(portas, portaDoBanco) {
-  const banco = `postgresql://balcao:balcao@${HOST}:${portaDoBanco}`
+function configurar(portas, banco) {
   const atual = fs.existsSync(naRaiz('api/.env')) ? parseEnv(fs.readFileSync(naRaiz('api/.env'), 'utf8')) : {}
   const api = {
     DATABASE_URL: `${banco}/balcao`,
@@ -137,6 +127,7 @@ function configurar(portas, portaDoBanco) {
 }
 
 function iniciar(nome, pasta, args, env) {
+  if (interrompida) throw new ErroDeAmbiente('subida interrompida')
   const log = fs.openSync(path.join(LOGS, `${nome}.log`), 'w')
   const processo = spawn(process.execPath, args, { cwd: naRaiz(pasta), env, detached: true, stdio: ['ignore', log, log] })
   fs.closeSync(log)
@@ -147,14 +138,62 @@ function iniciar(nome, pasta, args, env) {
   return servico
 }
 
-async function aguardar(servico, pronto, segundos = 60) {
+/**
+ * Espera o serviço dizer, no log desta tentativa, que está no ar, e só então confere o endereço. A resposta HTTP sozinha
+ * não prova nada: pode ser de outro processo na mesma porta.
+ */
+async function aguardar(servico, { sinal, porta, url }, segundos = 60) {
   // performance.now(), e não Date.now(): no WSL o relógio de parede às vezes salta, e a espera acabaria antes ou depois da hora.
   const limite = performance.now() + segundos * 1000
-  while (performance.now() < limite && !servico.saiu) {
-    if (await pronto().catch(() => false)) return
+  const responde = async () => !url || (await fetch(url, { signal: AbortSignal.timeout(5000) })).ok
+  while (performance.now() < limite) {
+    // Lido antes do log: o que o serviço escreveu ao sair já está lá.
+    const { saiu } = servico
+    const log = lerLog(servico.nome)
+    // O tsx watch continua vivo quando a API cai, então a porta perdida aparece no log, e não na saída do processo.
+    if (porta && log.includes('already in use')) {
+      throw new PortaPerdida(`${servico.nome}: outro processo ocupou a porta ${porta}. Fim de .balcao/logs/${servico.nome}.log:\n${fimDoLog(servico.nome)}`)
+    }
+    if (saiu) break
+    if (sinal.test(log) && (await responde().catch(() => false))) return
     await esperar(200)
   }
   throw new ErroDeAmbiente(`${servico.nome} ${servico.saiu ? 'encerrou ao subir' : `não respondeu em ${segundos}s`}. Fim de .balcao/logs/${servico.nome}.log:\n${fimDoLog(servico.nome)}`)
+}
+
+async function iniciarServicos(portas, env) {
+  const observar = [TSX, 'watch', '--clear-screen=false']
+  const api = iniciar('api', 'api', [...observar, 'src/main.ts', MARCA], env.api)
+  const worker = iniciar('worker', 'api', [...observar, 'src/jobs/triage-worker.ts', MARCA], env.api)
+  const front = iniciar('front', 'web', [VITE, '--clearScreen', 'false', '--', MARCA], env.web)
+  await Promise.all([
+    aguardar(api, { sinal: new RegExp(`^API no ar na porta ${portas.api}$`, 'm'), porta: portas.api, url: `http://${HOST}:${portas.api}/api/health` }),
+    aguardar(front, { sinal: new RegExp(`Local:\\s+http://\\S+:${portas.web}/`), porta: portas.web, url: `http://${HOST}:${portas.web}/` }),
+    aguardar(worker, { sinal: /^worker de triagem rodando/m }),
+  ])
+}
+
+/** Sobe os três serviços num par de portas só desta cópia. Se alguém de fora ocupar uma delas no caminho, tenta outro par. */
+async function subirServicos(banco) {
+  const perdidos = new Set()
+  for (let tentativa = 1; ; tentativa++) {
+    const portas = await reservarPar({ salva: portaSalva(), preferida: PORTA_PREFERIDA, evitar: perdidos })
+    if (!portas) throw new ErroDeAmbiente(`Não achei duas portas livres a partir da ${PORTA_PREFERIDA}`)
+    try {
+      const env = configurar(portas, banco)
+      await iniciarServicos(portas, env)
+      fs.writeFileSync(PORTAS_SALVAS, JSON.stringify({ raiz: RAIZ, api: portas.api, web: portas.web }))
+      return { portas, env }
+    } catch (erro) {
+      await encerrarProcessos()
+      if (!(erro instanceof PortaPerdida)) throw erro
+      if (tentativa === TENTATIVAS) throw new ErroDeAmbiente(`Desisti depois de ${TENTATIVAS} pares de portas. ${erro.message}`)
+      perdidos.add(portas.api)
+      passo(`outro processo ocupou uma das portas ${portas.api} e ${portas.web}: tentando outro par`)
+    } finally {
+      await portas.liberar()
+    }
+  }
 }
 
 function ativarHook() {
@@ -169,6 +208,7 @@ function ativarHook() {
 await principal(async () => {
   exigirNode()
   exigirDocker()
+  encerrarSeInterromper()
   fs.mkdirSync(LOGS, { recursive: true })
   fs.mkdirSync(ANEXOS, { recursive: true })
 
@@ -178,31 +218,17 @@ await principal(async () => {
   const etapas = await Promise.allSettled([subirBanco(), instalar('.'), instalarApi(), instalar('web')])
   const falhas = etapas.filter((e) => e.status === 'rejected').map((e) => e.reason.message)
   if (falhas.length > 0) throw new ErroDeAmbiente(falhas.join('\n\n'))
-  const portaDoBanco = etapas[0].value
+  const banco = `postgresql://balcao:balcao@${HOST}:${etapas[0].value}`
 
-  const portas = await escolherPortas()
-  const env = configurar(portas, portaDoBanco)
-
+  // Antes das portas: migrations e seed só precisam do banco, e assim rodam uma vez só mesmo que o par mude.
   passo('aplicando migrations e seed')
-  await rodar('migrations', process.execPath, [PRISMA, 'migrate', 'deploy'], { cwd: naRaiz('api'), env: env.api })
-  await rodar('seed', process.execPath, [TSX, 'prisma/seed.ts'], { cwd: naRaiz('api'), env: env.api })
+  const comBanco = { cwd: naRaiz('api'), env: { ...process.env, DATABASE_URL: `${banco}/balcao` } }
+  await rodar('migrations', process.execPath, [PRISMA, 'migrate', 'deploy'], comBanco)
+  await rodar('seed', process.execPath, [TSX, 'prisma/seed.ts'], comBanco)
   const hook = ativarHook()
 
   passo('subindo API, worker e front')
-  const observar = [TSX, 'watch', '--clear-screen=false']
-  const api = iniciar('api', 'api', [...observar, 'src/main.ts', MARCA], env.api)
-  const worker = iniciar('worker', 'api', [...observar, 'src/jobs/triage-worker.ts', MARCA], env.api)
-  const front = iniciar('front', 'web', [VITE, '--clearScreen', 'false', '--', MARCA], env.web)
-  try {
-    await Promise.all([
-      aguardar(api, async () => (await fetch(`http://${HOST}:${portas.api}/api/health`)).ok),
-      aguardar(front, async () => (await fetch(`http://${HOST}:${portas.web}/`)).ok),
-      aguardar(worker, async () => fimDoLog('worker').includes('worker de triagem rodando')),
-    ])
-  } catch (erro) {
-    await encerrarProcessos()
-    throw erro
-  }
+  const { portas, env } = await subirServicos(banco)
 
   console.log(`
 Balcão no ar nesta cópia (${PROJETO})

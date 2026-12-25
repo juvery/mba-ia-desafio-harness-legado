@@ -112,6 +112,12 @@ bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 node scripts/testar-gates.mjs
 ```
 
+A disputa de portas entre cópias tem um teste próprio, com subidas de verdade em cópias temporárias (precisa do Docker):
+
+```bash
+node scripts/testar-portas.mjs
+```
+
 ## Decisões
 
 ### Como as cópias foram isoladas
@@ -120,6 +126,7 @@ node scripts/testar-gates.mjs
 - **Um Postgres por cópia**, com volume próprio e porta escolhida pelo Docker. Custa um contêiner a mais que uma base por cópia no mesmo servidor, mas derrubar uma cópia não depende de saber se outra ainda usa o servidor.
 - **API, worker e front como processos na máquina**, e não em contêiner. Os gates e o hook já exigem as dependências instaladas fora do Docker, e os anexos ficam numa pasta comum, dentro da cópia.
 - **Sem valor padrão para o que é da cópia.** Porta, banco, pasta de anexos e origem do CORS são obrigatórios na configuração, e o front não sobe sem o endereço da API. Um valor padrão faria duas cópias dividirem recurso em silêncio.
+- **Portas reservadas durante a subida.** Dois caminhos podem preferir o mesmo par. A subida reserva o seu numa porta de trava, que o sistema solta sozinho se o processo morrer, e só termina quando a API e o front desta cópia dizem que estão escutando. O detalhe está em [docs/ambiente.md](docs/ambiente.md#como-duas-cópias-não-ficam-com-as-mesmas-portas).
 - **Derrubada pela marca do processo**, nunca pela porta.
 - **Seed com identificador fixo nos chamados** e `upsert` nas contas, para rodar quantas vezes for preciso.
 

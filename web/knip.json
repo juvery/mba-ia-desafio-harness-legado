@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["src/main.tsx"],
+  "includeEntryExports": true,
   "project": ["**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}"]
 }
