@@ -29,3 +29,17 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** o guia dizia que o tipo do contrato do front fica em `web/src/domain/`, mas o de chamado está em `web/src/api/tickets.ts`. Também não dizia onde pôr a regra de permissão nem o que mudar para acrescentar um campo. A G14 não pega esse tipo de erro: os dois caminhos existem.
 - **O que impede a repetição:** o guia foi corrigido e ganhou o passo a passo de campo novo, com o ponto que o compilador não acusa (`toTicketJson`).
 - **Commit:** `546ddfa`
+
+## 5. Porta conferida, mas não reservada
+
+- **Agente:** Claude Code, ao escrever a subida. Quem percebeu foi a revisão externa.
+- **O que aconteceu:** a subida conferia que as portas estavam livres, soltava as duas e só depois iniciava a API e o front. Duas cópias com o mesmo par preferido, subindo ao mesmo tempo, ficavam com as mesmas portas. As duas terminavam com sucesso, porque qualquer resposta HTTP no endereço servia de prova, mas só uma atendia.
+- **O que impede a repetição:** a subida reserva o par até os serviços escutarem e só aceita como prova a linha que a API e o front desta cópia gravam no log. `scripts/testar-portas.mjs` provoca a disputa com duas cópias de verdade, e `docs/ambiente.md` manda rodá-lo a cada mudança na subida.
+- **Commit:** `b623b40`
+
+## 6. Gate que só reconhecia a violação escrita por extenso
+
+- **Agente:** Claude Code, na primeira versão da G5, da G6, da G7 e da G10. Quem percebeu foi a revisão externa.
+- **O que aconteceu:** a bateria testava as formas em que o agente pensou. Passavam `const { ['env']: v } = process`, `import(pacote)` com o nome numa constante, export sem uso em arquivo de teste e qualquer arquivo numa subpasta `dist`. E a lista final juntava várias violações do mesmo arquivo numa linha só, o que escondia as outras.
+- **O que impede a repetição:** `scripts/gates/simbolos.mjs` segue o valor pelo símbolo do TypeScript, em vez de olhar o texto. A bateria ganhou 54 casos, com controles de código legítimo e casos que conferem a lista inteira, linha por linha.
+- **Commit:** `b623b40`
