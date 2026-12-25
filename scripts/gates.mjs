@@ -66,6 +66,9 @@ async function lint() {
   return violacoes
 }
 
+// O que cada verificação conferiu, para a linha dela no resumo: um ok sozinho não mostra que os testes novos rodaram.
+const contagens = {}
+
 async function testes() {
   const relatorio = path.join(temporaria, 'vitest.json')
   const { codigo, saida, erro } = await rodar('api', 'api/node_modules/vitest/vitest.mjs', ['run', `--reporter=${path.join(RAIZ, 'scripts/gates/relator-vitest.mjs')}`], { GATES_SAIDA: relatorio })
@@ -73,6 +76,7 @@ async function testes() {
   const { testes: total, falhas } = JSON.parse(fs.readFileSync(relatorio, 'utf8'))
   if (total === 0 && falhas.length === 0) throw new Error('vitest: nenhum teste encontrado em api/src/')
   if (codigo !== 0 && falhas.length === 0) throw new Error(`vitest: ${erro || saida}`)
+  contagens.G3 = `${total} testes`
   return falhas.map((f) => ({ regra: 'G3', arquivo: f.arquivo ? relativo(f.arquivo) : 'api/src', detalhe: f.detalhe }))
 }
 
@@ -170,7 +174,7 @@ const resultados = await Promise.all(
 fs.rmSync(temporaria, { recursive: true, force: true })
 
 for (const r of resultados) {
-  console.log(`${r.violacoes.length === 0 ? 'ok    ' : 'FALHOU'}  ${r.nome} (${r.segundos}s)`)
+  console.log(`${r.violacoes.length === 0 ? 'ok    ' : 'FALHOU'}  ${r.nome}, ${r.regras.filter((x) => pedidas.includes(x)).join(' ')} (${[contagens[r.regras[0]], `${r.segundos}s`].filter(Boolean).join(', ')})`)
   for (const v of r.violacoes) if (v.completo) console.log(v.completo)
 }
 

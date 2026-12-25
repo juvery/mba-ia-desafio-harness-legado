@@ -22,6 +22,7 @@ export const CASOS = [
   um('G2', 'função sem uso, em tsx', 'web/src/caso.tsx', 'function Sobra() {\n  return null\n}\nexport const x = 1\n'),
   um('G2', 'supressão não desliga a regra', servico, '/* eslint' + '-disable */\nexport const f = (v: any) => v\n'),
   um('G2', 'arquivo .mts', 'api/src/services/caso.mts', 'const sobra = 1\nexport const x = 2\n'),
+  um('G2', 'Date.now() em script do harness', 'scripts/caso.mjs', 'export const agora = Date.now()\n'),
   passa('G2', 'parâmetro obrigatório com _', servico, 'export const f = (_a: number, b: number) => b\n'),
 
   um('G3', 'asserção falha', 'api/src/domain/caso.test.ts', "import { expect, it } from 'vitest'\nit('x', () => expect([1]).toContain(2))\n"),

@@ -5,7 +5,7 @@
 | Regra | O que barra | Ferramenta |
 |---|---|---|
 | G1 | Erro de tipo em `api/` e `web/` | `tsc`, um projeto por pacote |
-| G2 | Erro ou aviso de lint, com variável, parâmetro ou import sem uso e `any` explícito | ESLint, em `eslint.config.mjs` |
+| G2 | Erro ou aviso de lint em `api/`, `web/` e `scripts/`, com variável, parâmetro ou import sem uso e `any` explícito | ESLint, em `eslint.config.mjs` |
 | G3 | Teste unitário da API falhando | Vitest, com o relator `scripts/gates/relator-vitest.mjs` |
 | G4 | `api/src/http/` importando Prisma ou repositório | Verificador próprio |
 | G5 | `process.env` ou `import.meta.env` fora da pasta `config` | Verificador próprio |

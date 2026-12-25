@@ -19,4 +19,13 @@ export default defineConfig([
     files: ['scripts/**/*.mjs', '**/*.{js,mjs,cjs}'],
     languageOptions: { globals: globals.node },
   },
+  {
+    files: ['scripts/**/*.mjs'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'Date', property: 'now', message: 'No WSL o relógio de parede salta. Para medir ou esperar, use performance.now().' },
+      ],
+    },
+  },
 ])
