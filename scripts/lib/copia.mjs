@@ -9,7 +9,7 @@ import { setTimeout as esperar } from 'node:timers/promises'
 export const RAIZ = fs.realpathSync(path.resolve(import.meta.dirname, '../..'))
 // O caminho identifica a cópia. O nome da pasta sozinho não serve: dois clones podem se chamar "balcao".
 const HASH = crypto.createHash('sha256').update(RAIZ).digest('hex').slice(0, 8)
-const NOME = path.basename(RAIZ).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
+const NOME = path.basename(RAIZ).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
 
 export const PROJETO = ['balcao', NOME, HASH].filter(Boolean).join('-')
 export const PORTA_INICIAL = 20000 + (parseInt(HASH, 16) % 5000) * 2
