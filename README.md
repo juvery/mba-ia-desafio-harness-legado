@@ -76,7 +76,7 @@ Logs, testes de integração, IA real e problemas comuns estão em [docs/ambient
 | G7 | `openai` só em `api/src/integrations/` | Verificador próprio |
 | G8 | `web/` não importa arquivo de `api/`, nem por tipo | Verificador próprio |
 | G9 | Nenhum import circular | Verificador próprio |
-| G10 | Nenhum arquivo, export ou dependência sem uso | knip |
+| G10 | Nenhum arquivo, export ou dependência sem uso | knip e verificador próprio |
 | G11 | Nenhum endereço fixo (host, porta ou pasta) no código nem no `docker-compose.yml` | Verificador próprio |
 | G12 | Só `api/src/repositories/` usa o Prisma | Verificador próprio |
 | G13 | Nenhum comentário de supressão nem teste desligado | Verificador próprio |

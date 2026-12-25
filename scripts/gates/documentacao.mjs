@@ -6,6 +6,28 @@ import path from 'node:path'
 const LIMITE_DO_AGENTS = 60
 const DO_HARNESS = /^(?:scripts\/|\.githooks\/|exemplos-de-violacao\/|docs\/|AGENTS\.md|CLAUDE\.md|eslint\.config\.mjs|package\.json|docker-compose\.yml|(?:api|web)\/(?:knip\.json|tsconfig\.json|vitest\.config\.mts))/
 
+const DO_NPM = /^(?:test|start|stop|restart)$/
+
+/** Scripts npm de um trecho, cada um com o pacote em que roda: o de --prefix, ou a pasta em que um cd anterior deixou. */
+function scriptsCitados(trecho) {
+  const achados = []
+  let pasta = '.'
+  for (const comando of trecho.split(/&&|\|\||[;|\n()]/)) {
+    const palavras = comando.trim().split(/\s+/)
+    if (palavras[0] === 'cd' && palavras[1]) pasta = path.posix.join(pasta, palavras[1])
+    const inicio = palavras.indexOf('npm')
+    if (inicio < 0) continue
+    const args = palavras.slice(inicio + 1)
+    const prefixo = args.findIndex((a) => a === '--prefix' || a === '-C')
+    const pacote = path.posix.join(pasta, prefixo < 0 ? '.' : (args.splice(prefixo, 2)[1] ?? '.'))
+    const [acao, alvo] = args.filter((a) => !a.startsWith('-'))
+    const nome = acao === 'run' || acao === 'run-script' ? alvo : DO_NPM.test(acao) ? acao : undefined
+    // <placeholder> fica para quem preenche.
+    if (nome && !/[<>$]/.test(pacote + nome)) achados.push({ pacote: pacote.replace(/\/$/, ''), nome })
+  }
+  return achados
+}
+
 export function verificarDocumentacao(raiz) {
   const violacoes = []
   const acusar = (arquivo, detalhe) => violacoes.push({ regra: 'G14', arquivo, detalhe })
@@ -45,10 +67,8 @@ export function verificarDocumentacao(raiz) {
         if (limpa.includes('/') || documento === 'AGENTS.md') acusar(documento, `cita "${limpa}", que não existe`)
       }
     }
-    for (const [, pacote = '.', nome] of [...blocos, ...trechos].join('\n').matchAll(/npm (?:--prefix (\S+) )?(?:run )?([a-z][\w:-]*)/g)) {
-      if (!['ci', 'install', 'pkg', 'uninstall'].includes(nome) && !['api', 'web', 'blackbox', '.'].some((p) => (pacote === '.' || p === pacote) && scripts(p).includes(nome))) {
-        acusar(documento, `cita o script npm "${nome}", que não existe${pacote === '.' ? '' : ` em ${pacote}/`}`)
-      }
+    for (const { pacote, nome } of [...blocos, ...trechos].flatMap(scriptsCitados)) {
+      if (!scripts(pacote).includes(nome)) acusar(documento, `cita o script npm "${nome}", que não existe ${pacote === '.' ? 'na raiz' : `em ${pacote}/`}`)
     }
     for (const [, alvo] of texto.matchAll(/\]\(([^)#\s]+)[^)]*\)/g)) {
       if (/^[a-z]+:/.test(alvo)) continue

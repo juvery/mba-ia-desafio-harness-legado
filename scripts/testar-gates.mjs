@@ -40,6 +40,7 @@ function ignoradosCertos(ignorados) {
 
 async function testar(caso) {
   if (caso.ignorados) return ignoradosCertos(caso.ignorados)
+  if (caso.confere) return { certo: caso.confere(), saida: '' }
   const pasta = arvoreDeTrabalho()
   try {
     for (const [arquivo, codigo] of Object.entries(caso.arquivos ?? {})) {

@@ -23,14 +23,14 @@ const fimDoLog = (nome, linhas = 25) => lerLog(nome).trimEnd().split('\n').slice
 let interrompida = false
 const emAndamento = new Set()
 
-/** Ctrl+C ou kill no meio da subida: o que ela iniciou não fica para trás. A reserva das portas cai com o processo. */
+/** Ctrl+C ou kill no meio da subida: nenhum processo dela fica para trás. O Postgres fica, como numa subida que falha: ele pode ser de antes. A reserva das portas cai com o processo. */
 function encerrarSeInterromper() {
   for (const [sinal, codigo] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
     process.once(sinal, async () => {
       interrompida = true
       for (const processo of emAndamento) processo.kill()
       await encerrarProcessos()
-      console.error(`\nSubida interrompida (${sinal}).`)
+      console.error(`\nSubida interrompida (${sinal}). O Postgres desta cópia pode ter ficado no ar: para derrubar, rode node scripts/derrubar.mjs`)
       process.exit(codigo)
     })
   }

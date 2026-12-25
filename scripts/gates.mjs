@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { lerDiagnosticos, unirDiagnosticos } from './gates/diagnosticos.mjs'
 
 const { values: opcoes } = parseArgs({ options: { so: { type: 'string' }, raiz: { type: 'string' } } })
 const RAIZ = fs.realpathSync(opcoes.raiz ?? path.resolve(import.meta.dirname, '..'))
@@ -40,18 +41,11 @@ async function tipos() {
   const porProjeto = PROJETOS_TS.map(async ([pacote, projeto]) => {
     // skipLibCheck desliga a checagem de todo .d.ts, inclusive dos nossos: aqui ele fica desligado e o erro de biblioteca é descartado.
     const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '--skipLibCheck', 'false', '-p', projeto])
-    const violacoes = []
-    let deBiblioteca = 0
-    for (const linha of saida.split('\n')) {
-      const partes = linha.match(/^(.+?)\((\d+),\d+\): error (TS\d+: .*)$/)
-      if (partes?.[1].includes('node_modules/')) deBiblioteca++
-      else if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), linha: Number(partes[2]), detalhe: partes[3] })
-      else if (/^error TS\d+/.test(linha)) throw new Error(`tsc em ${pacote}/${projeto}: ${linha}`)
-    }
-    if (codigo !== 0 && violacoes.length === 0 && deBiblioteca === 0) throw new Error(`tsc em ${pacote}/${projeto}: ${saida || erro}`)
-    return violacoes
+    const { diagnosticos, gerais } = lerDiagnosticos(saida)
+    if (gerais.length > 0 || (codigo !== 0 && diagnosticos.length === 0)) throw new Error(`tsc em ${pacote}/${projeto}: ${gerais[0] ?? (saida || erro)}`)
+    return diagnosticos.filter((d) => !d.arquivo.includes('node_modules/')).map((d) => ({ ...d, arquivo: relativo(d.arquivo, path.join(RAIZ, pacote)) }))
   })
-  return (await Promise.all(porProjeto)).flat()
+  return unirDiagnosticos(await Promise.all(porProjeto)).map(({ mensagem, ...posicao }) => ({ regra: 'G1', ...posicao, detalhe: mensagem }))
 }
 
 async function lint() {
@@ -64,7 +58,7 @@ async function lint() {
     throw new Error(`eslint: ${erro || saida}`)
   }
   const violacoes = relatorio.flatMap((arquivo) =>
-    arquivo.messages.map((m) => ({ regra: 'G2', arquivo: relativo(arquivo.filePath), linha: m.line, detalhe: `${m.message} (${m.ruleId ?? 'erro de sintaxe'})` })),
+    arquivo.messages.map((m) => ({ regra: 'G2', arquivo: relativo(arquivo.filePath), linha: m.line, coluna: m.column, detalhe: `${m.message} (${m.ruleId ?? 'erro de sintaxe'})` })),
   )
   if (codigo !== 0 && violacoes.length === 0) throw new Error(`eslint: ${erro}`)
   return violacoes
@@ -96,7 +90,7 @@ const DO_KNIP = {
 }
 
 async function semUso() {
-  const { pacotesImportados } = await import('./gates/arquitetura.mjs')
+  const { pacotesImportados, recursosSemUso } = await import('./gates/arquitetura.mjs')
   const porPacote = PACOTES.map(async (pacote) => {
     const { codigo, saida, erro } = await rodar(pacote, 'node_modules/knip/bin/knip.js', ['--reporter', 'json', '--no-progress', '--include', 'files,exports,types,nsExports,nsTypes,dependencies'])
     let relatorio
@@ -123,6 +117,7 @@ async function semUso() {
     for (const nome of Object.keys({ ...declaradas.optionalDependencies, ...declaradas.peerDependencies })) {
       if (!importados.has(nome)) violacoes.push({ regra: 'G10', arquivo: `${pacote}/package.json ${nome}`, detalhe: 'dependência sem uso' })
     }
+    for (const arquivo of recursosSemUso(RAIZ, pacote)) violacoes.push({ regra: 'G10', arquivo, detalhe: 'arquivo sem uso' })
     return violacoes
   })
   return (await Promise.all(porPacote)).flat()
@@ -144,7 +139,7 @@ const VERIFICACOES = [
   { nome: 'testes unitários (vitest)', regras: ['G3'], rodar: testes },
   { nome: 'arquitetura (verificador próprio)', regras: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G11', 'G12', 'G13'], rodar: arquitetura },
   { nome: 'documentação (verificador próprio)', regras: ['G14'], rodar: documentacao },
-  { nome: 'código e dependência sem uso (knip)', regras: ['G10'], rodar: semUso },
+  { nome: 'código e dependência sem uso (knip e verificador próprio)', regras: ['G10'], rodar: semUso },
 ]
 
 const conhecidas = VERIFICACOES.flatMap((v) => v.regras)
@@ -184,13 +179,15 @@ for (const r of resultados) {
 // Uma linha por violação, na ordem das regras, dos arquivos e das linhas: a mesma árvore dá sempre a mesma lista.
 const comparar = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const violacoes = resultados.flatMap((r) => r.violacoes)
-violacoes.sort((a, b) => Number(a.regra.slice(1)) - Number(b.regra.slice(1)) || comparar(a.arquivo, b.arquivo) || (a.linha ?? 0) - (b.linha ?? 0) || comparar(a.detalhe, b.detalhe))
+violacoes.sort((a, b) => Number(a.regra.slice(1)) - Number(b.regra.slice(1)) || comparar(a.arquivo, b.arquivo) || (a.linha ?? 0) - (b.linha ?? 0) || (a.coluna ?? 0) - (b.coluna ?? 0) || comparar(a.detalhe, b.detalhe))
 
 console.log()
 if (violacoes.length === 0) {
   console.log('Gates: nenhuma violação.')
 } else {
   console.log(`Violações (${violacoes.length}):`)
-  for (const { regra, arquivo, linha, detalhe } of violacoes) console.log(`${regra} ${arquivo} - ${linha ? `linha ${linha}: ` : ''}${primeiraLinha(detalhe)}`)
+  for (const { regra, arquivo, linha, coluna, detalhe } of violacoes) {
+    console.log(`${regra} ${arquivo} - ${linha ? `linha ${linha}: ` : ''}${primeiraLinha(detalhe)}${coluna ? ` (coluna ${coluna})` : ''}`)
+  }
   process.exitCode = 1
 }

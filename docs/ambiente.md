@@ -24,7 +24,7 @@ O par preferido sai do hash da cópia, e dois caminhos podem dar no mesmo par. A
 2. **Confirmação.** A subida só termina quando a API e o Vite dizem, no log daquela tentativa, que estão escutando nas portas do par. Uma resposta HTTP sozinha poderia ser de outro processo.
 3. **Nova tentativa.** Se um programa de fora ocupar uma das portas nesse intervalo, a subida encerra só o que iniciou e tenta outro par, até cinco vezes. Migrations e seed não rodam de novo.
 
-Ctrl+C no meio da subida encerra o que ela já tinha iniciado.
+Ctrl+C no meio da subida encerra a API, o worker e o front que ela já tinha iniciado. O Postgres pode continuar no ar: suba de novo, ou rode `node scripts/derrubar.mjs` para parar também o banco.
 
 Mexeu na subida, na derrubada ou em `scripts/lib/`? Rode `node scripts/testar-portas.mjs`. Ele cria duas cópias temporárias que preferem o mesmo par, provoca cada uma dessas situações e apaga tudo no fim. Precisa do Docker e leva um ou dois minutos.
 

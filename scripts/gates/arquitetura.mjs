@@ -10,15 +10,17 @@ const EXTENSOES = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/
 // Só o que é instalado ou gerado. A saída do build tem lugar certo: uma pasta dist dentro de src é código como outro qualquer.
 const ehDeFora = (relativo) => relativo.endsWith('/node_modules') || relativo === 'api/dist' || relativo === 'web/dist'
 
-function listarArquivos(raiz, pasta) {
+const ehCodigo = (nome) => EXTENSOES.test(nome)
+
+function listarArquivos(raiz, pasta, aceita = ehCodigo) {
   const inicio = path.join(raiz, pasta)
   if (!fs.existsSync(inicio)) return []
   const achados = []
   for (const item of fs.readdirSync(inicio, { withFileTypes: true })) {
     const relativo = `${pasta}/${item.name}`
     if (item.isDirectory()) {
-      if (!ehDeFora(relativo)) achados.push(...listarArquivos(raiz, relativo))
-    } else if (EXTENSOES.test(item.name)) {
+      if (!ehDeFora(relativo)) achados.push(...listarArquivos(raiz, relativo, aceita))
+    } else if (aceita(item.name)) {
       achados.push(relativo)
     }
   }
@@ -61,7 +63,19 @@ const SUPRESSAO = new RegExp(['eslint' + '-disable', '@ts' + '-ignore', '@ts' + 
 // O knip deixa de acusar export marcado com estas tags do JSDoc.
 const TAG_KNIP = /^\s*(?:\/\*\*|\*)\s*@(?:public|beta|alias|internal)\b/gm
 
+const DESLIGA = /^(?:only|skip|todo|fails)$/
+
+/** it('x', { skip: true }, …): a opção vale o mesmo que it.skip. Só `false` escrito ali a mantém ligada. */
+function desligadoPorOpcao(fonte, no) {
+  if (!ts.isCallExpression(no) || !/^(?:it|test|describe|suite)\b/.test(no.expression.getText(fonte))) return undefined
+  const opcoes = no.arguments.filter(ts.isObjectLiteralExpression).flatMap((objeto) => [...objeto.properties])
+  const opcao = opcoes.find((p) => p.name && DESLIGA.test(p.name.text) && !(ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword))
+  return opcao && opcao.getText(fonte)
+}
+
 const testesDesligados = (fonte) => ocorrencias(fonte, (no) => {
+  const opcao = desligadoPorOpcao(fonte, no)
+  if (opcao) return opcao
   if (!ts.isPropertyAccessExpression(no) || !/^(?:only|skip|todo|fails|skipIf|runIf)$/.test(no.name.text)) return undefined
   const base = no.expression.getText(fonte)
   return /^(?:it|test|describe|suite)\b/.test(base) && `${base}.${no.name.text}`
@@ -124,6 +138,40 @@ export function pacotesImportados(raiz, pasta) {
 const dentro = (arquivo, pasta) => arquivo === pasta || arquivo.startsWith(`${pasta}/`)
 const ehPacote = (nome, pacote) => nome === pacote || nome.startsWith(`${pacote}/`)
 
+/**
+ * Arquivos de src que não são código (css, json, imagem) e a que ninguém chega. O knip só acusa arquivo de código.
+ * Parte do que o código e o index.html usam e segue de um css para outro, por @import e url().
+ */
+export function recursosSemUso(raizBruta, pacote) {
+  const raiz = fs.realpathSync(raizBruta)
+  const recursos = new Set(listarArquivos(raiz, `${pacote}/src`, (nome) => !ehCodigo(nome) && !nome.startsWith('.')))
+  const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), 'utf8')
+  const usados = new Set()
+  const usar = (de, alvo) => {
+    const limpo = path.posix.join(path.posix.dirname(de), alvo.replace(/[?#].*$/, ''))
+    // require('./dados') também carrega dados.json.
+    for (const arquivo of [limpo, `${limpo}.json`]) {
+      if (!recursos.has(arquivo) || usados.has(arquivo)) continue
+      usados.add(arquivo)
+      if (!arquivo.endsWith('.css')) continue
+      const css = ler(arquivo).replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const [, importado, url] of css.matchAll(/@import\s+["']([^"']+)["']|url\(\s*["']?([^"')\s]+)/g)) usar(arquivo, importado ?? url)
+    }
+  }
+
+  const codigo = listarArquivos(raiz, pacote)
+  const { fonteDe, especificadores } = analisar(raiz, codigo)
+  for (const arquivo of codigo) for (const { texto } of especificadores(fonteDe(arquivo))) if (texto.startsWith('.')) usar(arquivo, texto)
+  const pagina = `${pacote}/index.html`
+  if (fs.existsSync(path.join(raiz, pagina))) {
+    for (const [, alvo] of ler(pagina).replace(/<!--[\s\S]*?-->/g, '').matchAll(/\b(?:src|href)=["']\/?([^"']+)["']/g)) usar(pagina, alvo)
+  }
+  return [...recursos].filter((r) => !usados.has(r))
+}
+
+// Quem importa este arquivo tem o cliente na mão, mesmo sem citar o pacote.
+const CLIENTE_DO_PRISMA = 'api/src/repositories/prisma.ts'
+
 export function verificarArquitetura(raizBruta) {
   const raiz = fs.realpathSync(raizBruta)
   const violacoes = []
@@ -170,7 +218,7 @@ export function verificarArquitetura(raizBruta) {
       if (dentro(arquivo, 'web') && local && dentro(local, 'api')) {
         acusar('G8', arquivo, `o front não importa a API: declare em web/src/ o que vem de "${especificador}"`, linha)
       }
-      if (naApi && prisma && !dentro(arquivo, 'api/src/repositories')) {
+      if (naApi && (prisma || local === CLIENTE_DO_PRISMA) && !dentro(arquivo, 'api/src/repositories')) {
         acusar('G12', arquivo, 'só api/src/repositories/ fala com o Prisma: crie ou use um repositório', linha)
       }
     }

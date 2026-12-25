@@ -1,4 +1,4 @@
-// Relator do Vitest para a G3: grava, em GATES_SAIDA, cada teste que falhou.
+// Relator do Vitest para a G3: grava, em GATES_SAIDA, cada teste que falhou ou que não rodou.
 // Inclui erro fora de teste (promessa rejeitada, arquivo que não carrega), que o relator json padrão não atribui a arquivo.
 import fs from 'node:fs'
 
@@ -18,6 +18,8 @@ export default class RelatorDosGates {
         falhas.push({ arquivo: modulo.moduleId, linha, detalhe: `falhou: ${teste.fullName} (${primeiraLinha(erro)})` })
       }
       for (const erro of erros) falhas.push({ arquivo: modulo.moduleId, detalhe: primeiraLinha(erro) })
+      // Teste pulado não prova nada. Quando é a preparação que falha, o erro dela já está na lista.
+      if (erros.length === 0) for (const teste of modulo.children.allTests('skipped')) falhas.push({ arquivo: modulo.moduleId, detalhe: `não rodou: ${teste.fullName}` })
       if (modulo.state() === 'failed' && ruins.length + erros.length === 0) falhas.push({ arquivo: modulo.moduleId, detalhe: 'o arquivo não rodou' })
     }
     for (const erro of errosSoltos) {
