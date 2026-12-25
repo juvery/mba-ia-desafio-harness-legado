@@ -129,7 +129,7 @@ node scripts/testar-gates.mjs
 - **G6:** os serviços lançam `DomainError`, com um código, e só `api/src/http/errors.ts` sabe o status de cada um. O serviço de anexos recebe usuário e arquivo, em vez da requisição do Express.
 - **G5 e G11:** a configuração é lida num lugar por pacote e chega aos serviços pelo construtor. Os testes unitários seguem sem ambiente.
 - **G7:** a sugestão com a OpenAI saiu da rota. Os dois textos de prompt viraram um, o que a rota já usava.
-- **G8:** o front tem os próprios tipos do contrato, em `web/src/domain/`.
+- **G8:** o front declara os próprios tipos, em `web/src/domain/` e `web/src/api/`.
 - **G9:** a referência do chamado, que unia dois serviços em ciclo, foi para o domínio.
 - **G10:** saíram `lodash`, `axios`, o cálculo de SLA que ninguém chamava e os exports sem uso.
 - **G2:** todo `any` virou tipo, inclusive nos testes.

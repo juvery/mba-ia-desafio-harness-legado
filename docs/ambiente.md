@@ -43,7 +43,7 @@ cd api && node --env-file=.env node_modules/prisma/build/index.js migrate dev --
 
 ## Testes de integração
 
-`npm --prefix api run test:integration` usa o banco `balcao_test` da cópia, que a própria suíte cria e migra. Precisa do Postgres no ar.
+`npm --prefix api run test:integration` usa o banco `balcao_test` da cópia, que a própria suíte cria e migra. Precisa do Postgres no ar. Um dos testes provoca e-mail repetido, então a linha `Unique constraint failed` na saída é esperada: vale o resumo do fim.
 
 ## IA real
 
@@ -55,4 +55,5 @@ Título com `[falha-ia]` faz a triagem falhar no modo fake.
 
 - **"O Docker não responde"**: inicie o Docker e suba de novo.
 - **Um serviço "encerrou ao subir"**: a mensagem traz o fim do log. O resto está em `.balcao/logs/`.
+- **Teste de ordenação da caixa-preta falha de vez em quando, no WSL**: o relógio do WSL às vezes volta alguns segundos, e o chamado novo fica com data anterior à do antigo. Confirme com `journalctl --since -10min | grep -i clock` e rode a suíte de novo. Se falhar sem salto de relógio, é erro de verdade.
 - **Chamado parado em "Em triagem"**: veja `.balcao/logs/worker.log` e suba de novo.

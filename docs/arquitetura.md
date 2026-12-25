@@ -18,12 +18,24 @@ Cada serviço recebe as dependências no construtor. Por isso o teste unitário 
 
 1. Consulta nova: método na interface e na classe em `api/src/repositories/`.
 2. Regra: método em `api/src/services/`, com teste ao lado (`*.test.ts`). Erro esperado é `DomainError`.
+   Permissão que depende do chamado ou de dado do banco também fica aqui. `requireRole`, na rota, é só para uma rota inteira de um papel, como a de estatísticas.
 3. Rota: arquivo em `api/src/http/routes/`, com `asyncHandler` e `currentUser(req)`.
 4. Serviço novo: registre em `api/src/services/index.ts` e em `api/src/composition.ts`.
 5. Rota em arquivo novo: registre em `api/src/http/app.ts`.
 6. Código de erro novo: acrescente em `api/src/domain/errors.ts`. O compilador cobra o status em `api/src/http/errors.ts`.
 
-No front, chamada à API fica em `web/src/api/`, e o tipo do contrato, em `web/src/domain/`.
+7. Contrato novo: caso na suíte `blackbox/`. Nenhum gate cobra esse passo.
+
+No front, a chamada à API e o tipo da resposta dela ficam em `web/src/api/`. Em `web/src/domain/` ficam só os tipos que mais de um arquivo usa, como status, categoria e prioridade.
+
+## Como acrescentar um campo ao chamado
+
+1. `api/prisma/schema.prisma` e a migration (o comando está em `docs/ambiente.md`).
+2. `Ticket`, em `api/src/domain/ticket.ts`, e `TicketUpdate`, em `api/src/repositories/ticket-repository.ts`, se o campo muda depois da criação.
+3. `toTicketJson`, em `api/src/http/routes/tickets.ts`: a lista de campos é explícita, e o compilador não acusa o que ficou de fora.
+4. O repositório falso de `api/src/services/ticket-service.test.ts`.
+5. `Ticket`, em `web/src/api/tickets.ts`, e a tela.
+6. `api/prisma/seed.ts`, se os chamados da seed precisam do campo.
 
 ## Contratos fáceis de quebrar
 
