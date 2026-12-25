@@ -1,0 +1,8 @@
+diff --git a/docs/exemplo-g14.md b/docs/exemplo-g14.md
+new file mode 100644
+--- /dev/null
++++ b/docs/exemplo-g14.md
+@@ -0,0 +1,3 @@
++# Exemplo
++
++Toda rota nova vai em `api/src/controllers/`. Antes de subir a API, rode `npm --prefix api run migrate`.

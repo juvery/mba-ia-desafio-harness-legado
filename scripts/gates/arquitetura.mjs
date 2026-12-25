@@ -8,7 +8,7 @@ import ts from 'typescript'
 const EXTENSOES = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/
 const PASTAS_FORA = new Set(['node_modules', 'dist'])
 
-export function listarArquivos(raiz, pasta) {
+function listarArquivos(raiz, pasta) {
   const inicio = path.join(raiz, pasta)
   if (!fs.existsSync(inicio)) return []
   const achados = []
@@ -197,6 +197,16 @@ function ciclos(grafo) {
   }
   for (const v of grafo.keys()) if (!indice.has(v)) visitar(v)
   return saida
+}
+
+/** Nomes dos pacotes que os arquivos de uma pasta importam. */
+export function pacotesImportados(raiz, pasta) {
+  const nomes = new Set()
+  for (const arquivo of listarArquivos(raiz, pasta)) {
+    const fonte = ts.createSourceFile(arquivo, fs.readFileSync(path.join(raiz, arquivo), 'utf8'), ts.ScriptTarget.Latest, true)
+    for (const e of especificadores(fonte)) if (!e.startsWith('.')) nomes.add(e.split('/').slice(0, e.startsWith('@') ? 2 : 1).join('/'))
+  }
+  return nomes
 }
 
 const dentro = (arquivo, pasta) => arquivo === pasta || arquivo.startsWith(`${pasta}/`)

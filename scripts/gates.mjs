@@ -35,13 +35,16 @@ function rodar(pasta, executavel, args, env = {}) {
 
 async function tipos() {
   const porPacote = PACOTES.map(async (pacote) => {
-    const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '-p', 'tsconfig.json'])
+    // skipLibCheck desliga a checagem de todo .d.ts, inclusive dos nossos: aqui ele fica desligado e o erro de biblioteca é descartado.
+    const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '--skipLibCheck', 'false', '-p', 'tsconfig.json'])
     const violacoes = []
+    let deBiblioteca = 0
     for (const linha of saida.split('\n')) {
       const partes = linha.match(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/)
-      if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), detalhe: partes[2] })
+      if (partes?.[1].includes('node_modules/')) deBiblioteca++
+      else if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), detalhe: partes[2] })
     }
-    if (codigo !== 0 && violacoes.length === 0) throw new Error(`tsc em ${pacote}/: ${saida || erro}`)
+    if (codigo !== 0 && violacoes.length === 0 && deBiblioteca === 0) throw new Error(`tsc em ${pacote}/: ${saida || erro}`)
     return violacoes
   })
   return (await Promise.all(porPacote)).flat()
@@ -85,6 +88,7 @@ const DO_KNIP = {
 }
 
 async function semUso() {
+  const { pacotesImportados } = await import('./gates/arquitetura.mjs')
   const porPacote = PACOTES.map(async (pacote) => {
     const { codigo, saida, erro } = await rodar(pacote, 'node_modules/knip/bin/knip.js', ['--reporter', 'json', '--no-progress', '--include', 'files,exports,types,nsExports,nsTypes,dependencies'])
     let relatorio
@@ -106,6 +110,12 @@ async function semUso() {
       }
     }
     if (codigo !== 0 && violacoes.length === 0) throw new Error(`knip em ${pacote}/: ${erro || saida}`)
+    // O knip não cobra dependência opcional nem par: aqui elas contam como qualquer outra.
+    const declaradas = JSON.parse(fs.readFileSync(path.join(RAIZ, pacote, 'package.json'), 'utf8'))
+    const importados = pacotesImportados(RAIZ, pacote)
+    for (const nome of Object.keys({ ...declaradas.optionalDependencies, ...declaradas.peerDependencies })) {
+      if (!importados.has(nome)) violacoes.push({ regra: 'G10', arquivo: `${pacote}/package.json ${nome}`, detalhe: 'dependência sem uso' })
+    }
     return violacoes
   })
   return (await Promise.all(porPacote)).flat()
@@ -116,11 +126,17 @@ async function arquitetura() {
   return verificarArquitetura(RAIZ)
 }
 
+async function documentacao() {
+  const { verificarDocumentacao } = await import('./gates/documentacao.mjs')
+  return verificarDocumentacao(RAIZ)
+}
+
 const VERIFICACOES = [
   { nome: 'tipos (tsc)', regras: ['G1'], rodar: tipos },
   { nome: 'lint (eslint)', regras: ['G2'], rodar: lint },
   { nome: 'testes unitários (vitest)', regras: ['G3'], rodar: testes },
   { nome: 'arquitetura (verificador próprio)', regras: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G11', 'G12', 'G13'], rodar: arquitetura },
+  { nome: 'documentação (verificador próprio)', regras: ['G14'], rodar: documentacao },
   { nome: 'código e dependência sem uso (knip)', regras: ['G10'], rodar: semUso },
 ]
 

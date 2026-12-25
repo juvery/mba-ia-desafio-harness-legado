@@ -1,0 +1,68 @@
+// G14: a documentação não mente. Confere caminhos, comandos e links citados e os commits do registro de incidentes.
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const LIMITE_DO_AGENTS = 60
+const DO_HARNESS = /^(?:scripts\/|\.githooks\/|exemplos-de-violacao\/|docs\/|AGENTS\.md|CLAUDE\.md|eslint\.config\.mjs|package\.json|docker-compose\.yml|(?:api|web)\/(?:knip\.json|tsconfig\.json|vitest\.config\.mts))/
+
+export function verificarDocumentacao(raiz) {
+  const violacoes = []
+  const acusar = (arquivo, detalhe) => violacoes.push({ regra: 'G14', arquivo, detalhe })
+  const git = (...args) => spawnSync('git', args, { cwd: raiz, encoding: 'utf8' })
+  const existe = (relativo) => fs.existsSync(path.join(raiz, relativo))
+  // api/.env, dados/ e afins nascem na subida: valem se o .gitignore os conhece. A pergunta é feita a partir da raiz do
+  // repositório: no hook, a árvore conferida fica dentro de .balcao/, onde o Git considera tudo ignorado.
+  const topo = git('rev-parse', '--show-toplevel').stdout.trim() || raiz
+  const nasceNaSubida = (relativo) => spawnSync('git', ['check-ignore', '-q', '--no-index', relativo], { cwd: topo }).status === 0
+  const ler = (relativo) => fs.readFileSync(path.join(raiz, relativo), 'utf8')
+
+  for (const nome of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'docs/incidentes.md']) if (!existe(nome)) acusar(nome, 'arquivo obrigatório não existe')
+  if (existe('AGENTS.md')) {
+    const linhas = ler('AGENTS.md').trimEnd().split('\n').length
+    if (linhas > LIMITE_DO_AGENTS) acusar('AGENTS.md', `${linhas} linhas, e o limite é ${LIMITE_DO_AGENTS}: mova o detalhe para docs/`)
+  }
+  if (existe('CLAUDE.md') && !(ler('CLAUDE.md').includes('](AGENTS.md)') && ler('CLAUDE.md').trimEnd().split('\n').length <= 10)) {
+    acusar('CLAUDE.md', 'deve só apontar para o AGENTS.md: instrução em dois lugares desatualiza em um deles')
+  }
+
+  const pastas = fs.readdirSync(raiz, { withFileTypes: true }).filter((i) => i.isDirectory() && !['.git', 'node_modules'].includes(i.name)).map((i) => i.name)
+  const comecaNoRepositorio = new RegExp(`^(?:${pastas.map((p) => p.replaceAll('.', '\\.')).join('|')}|dados|\\.balcao)/`)
+  const scripts = (pacote) => (existe(`${pacote}/package.json`) ? Object.keys(JSON.parse(ler(`${pacote}/package.json`)).scripts ?? {}) : [])
+
+  const documentos = ['AGENTS.md', 'CLAUDE.md', 'README.md', ...(existe('docs') ? fs.readdirSync(path.join(raiz, 'docs')).filter((n) => n.endsWith('.md')).map((n) => `docs/${n}`) : [])]
+  for (const documento of documentos.filter(existe)) {
+    const texto = ler(documento)
+    const blocos = [...texto.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)].map((m) => m[1])
+    const trechos = [...texto.replace(/^```[\s\S]*?^```/gm, '').matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
+
+    for (const palavra of new Set([...blocos, ...trechos].flatMap((t) => t.split(/\s+/)))) {
+      const limpa = palavra.replace(/^["'(]+|["'),;:.]+$/g, '').replace(/^\.\//, '').replace(/:\d+$/, '')
+      // <placeholder>, glob e variável ficam para quem preenche.
+      if (/[<>*$|{}]/.test(limpa)) continue
+      if ((comecaNoRepositorio.test(limpa) || /^[\w.-]+\.(?:md|json|yml|mjs)$/.test(limpa)) && !existe(limpa) && !nasceNaSubida(limpa)) {
+        // Nome de arquivo solto pode ser de uma subpasta citada na mesma frase: só a raiz é cobrada no AGENTS.md.
+        if (limpa.includes('/') || documento === 'AGENTS.md') acusar(documento, `cita "${limpa}", que não existe`)
+      }
+    }
+    for (const [, pacote = '.', nome] of [...blocos, ...trechos].join('\n').matchAll(/npm (?:--prefix (\S+) )?(?:run )?([a-z][\w:-]*)/g)) {
+      if (!['ci', 'install', 'pkg', 'uninstall'].includes(nome) && !['api', 'web', 'blackbox', '.'].some((p) => (pacote === '.' || p === pacote) && scripts(p).includes(nome))) {
+        acusar(documento, `cita o script npm "${nome}", que não existe${pacote === '.' ? '' : ` em ${pacote}/`}`)
+      }
+    }
+    for (const [, alvo] of texto.matchAll(/\]\(([^)#\s]+)[^)]*\)/g)) {
+      if (/^[a-z]+:/.test(alvo)) continue
+      if (!fs.existsSync(path.join(raiz, path.dirname(documento), alvo))) acusar(documento, `tem link para "${alvo}", que não existe`)
+    }
+  }
+
+  // Clone raso não tem o histórico: ali não dá para conferir os commits.
+  if (existe('docs/incidentes.md') && git('rev-parse', '--is-shallow-repository').stdout.trim() === 'false') {
+    const commits = [...ler('docs/incidentes.md').matchAll(/`([0-9a-f]{7,40})`/g)].map((m) => m[1])
+    for (const commit of new Set(commits)) {
+      if (git('merge-base', '--is-ancestor', commit, 'HEAD').status !== 0) acusar('docs/incidentes.md', `o commit ${commit} não está no histórico desta branch`)
+      else if (!git('show', '--name-only', '--format=', commit).stdout.split('\n').some((a) => DO_HARNESS.test(a))) acusar('docs/incidentes.md', `o commit ${commit} não mexe no harness`)
+    }
+  }
+  return violacoes
+}

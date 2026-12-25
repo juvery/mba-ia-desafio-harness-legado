@@ -1,0 +1,10 @@
+#!/bin/sh
+# Gates antes de cada commit, sobre o que está no índice (o que vai entrar no commit).
+# G1 = tipos (tsc) e G2 = lint (eslint). G3 (testes) e G10 (código sem uso) ficam para "node scripts/gates.mjs",
+# para que um commit parcial de trabalho em andamento seja possível.
+# Ativado por scripts/subir.mjs (git config core.hooksPath .githooks).
+if ! command -v node >/dev/null 2>&1; then
+  echo "Commit bloqueado: o hook precisa do Node.js no PATH." >&2
+  exit 1
+fi
+exec node scripts/gates-do-commit.mjs --so G1,G2,G4,G5,G6,G7,G8,G9,G11,G12,G13,G14
