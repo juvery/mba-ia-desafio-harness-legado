@@ -1,3 +1,8 @@
 node_modules
-.env
 dist
+.env
+.env.local
+
+# Dados e estado da cópia, criados por scripts/subir.mjs
+/dados/
+/.balcao/

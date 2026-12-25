@@ -1,3 +1,5 @@
+# Usado por scripts/subir.mjs, que dá a cada cópia um nome de projeto próprio.
+# Com o nome do projeto vêm o contêiner, a rede e o volume; a porta fica por conta do Docker.
 services:
   db:
     image: postgres:16
@@ -6,9 +8,15 @@ services:
       POSTGRES_PASSWORD: balcao
       POSTGRES_DB: balcao
     ports:
-      - "5432:5432"
+      - "127.0.0.1::5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Pelo endereço TCP: durante a criação do banco, a imagem responde só pelo socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "balcao", "-d", "balcao"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
 
 volumes:
   pgdata:
