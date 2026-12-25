@@ -1,0 +1,179 @@
+// Roda todas as verificações, sem parar na primeira falha, e termina com a lista de violações.
+//   node scripts/gates.mjs                 todas as regras
+//   node scripts/gates.mjs --so G1,G2      só as verificações dessas regras
+//   node scripts/gates.mjs --raiz <pasta>  outra árvore de arquivos (é o que o hook usa)
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+
+const { values: opcoes } = parseArgs({ options: { so: { type: 'string' }, raiz: { type: 'string' } } })
+const RAIZ = fs.realpathSync(opcoes.raiz ?? path.resolve(import.meta.dirname, '..'))
+const PACOTES = ['api', 'web']
+const temporaria = fs.mkdtempSync(path.join(os.tmpdir(), 'balcao-gates-'))
+
+const relativo = (arquivo, base = RAIZ) => path.relative(RAIZ, path.resolve(base, arquivo)).split(path.sep).join('/')
+const primeiraLinha = (texto) => String(texto).split('\n')[0].trim().slice(0, 200)
+
+/** Roda um executável de node_modules sem passar pelo npx, para não depender de rede nem de PATH. */
+function rodar(pasta, executavel, args, env = {}) {
+  return new Promise((resolve) => {
+    const processo = spawn(process.execPath, [path.join(RAIZ, executavel), ...args], {
+      cwd: path.join(RAIZ, pasta),
+      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let saida = ''
+    let erro = ''
+    processo.stdout.on('data', (parte) => (saida += parte))
+    processo.stderr.on('data', (parte) => (erro += parte))
+    processo.on('error', (e) => resolve({ codigo: 1, saida, erro: String(e) }))
+    processo.on('close', (codigo) => resolve({ codigo: codigo ?? 1, saida, erro }))
+  })
+}
+
+async function tipos() {
+  const porPacote = PACOTES.map(async (pacote) => {
+    const { codigo, saida, erro } = await rodar(pacote, `${pacote}/node_modules/typescript/bin/tsc`, ['--noEmit', '--pretty', 'false', '-p', 'tsconfig.json'])
+    const violacoes = []
+    for (const linha of saida.split('\n')) {
+      const partes = linha.match(/^(.+?)\(\d+,\d+\): error (TS\d+: .*)$/)
+      if (partes) violacoes.push({ regra: 'G1', arquivo: relativo(partes[1], path.join(RAIZ, pacote)), detalhe: partes[2] })
+    }
+    if (codigo !== 0 && violacoes.length === 0) throw new Error(`tsc em ${pacote}/: ${saida || erro}`)
+    return violacoes
+  })
+  return (await Promise.all(porPacote)).flat()
+}
+
+async function lint() {
+  // --no-inline-config: comentário no código não desliga regra.
+  const { codigo, saida, erro } = await rodar('.', 'node_modules/eslint/bin/eslint.js', ['--no-inline-config', '--max-warnings', '0', '--format', 'json', 'api', 'web', 'scripts'])
+  let relatorio
+  try {
+    relatorio = JSON.parse(saida)
+  } catch {
+    throw new Error(`eslint: ${erro || saida}`)
+  }
+  const violacoes = relatorio.flatMap((arquivo) =>
+    arquivo.messages.map((m) => ({ regra: 'G2', arquivo: relativo(arquivo.filePath), detalhe: `linha ${m.line ?? '?'}: ${m.message} (${m.ruleId ?? 'erro de sintaxe'})` })),
+  )
+  if (codigo !== 0 && violacoes.length === 0) throw new Error(`eslint: ${erro}`)
+  return violacoes
+}
+
+async function testes() {
+  const relatorio = path.join(temporaria, 'vitest.json')
+  const { codigo, saida, erro } = await rodar('api', 'api/node_modules/vitest/vitest.mjs', ['run', `--reporter=${path.join(RAIZ, 'scripts/gates/relator-vitest.mjs')}`], { GATES_SAIDA: relatorio })
+  if (!fs.existsSync(relatorio)) throw new Error(`vitest: ${erro || saida}`)
+  const { testes: total, falhas } = JSON.parse(fs.readFileSync(relatorio, 'utf8'))
+  if (total === 0 && falhas.length === 0) throw new Error('vitest: nenhum teste encontrado em api/src/')
+  if (codigo !== 0 && falhas.length === 0) throw new Error(`vitest: ${erro || saida}`)
+  return falhas.map((f) => ({ regra: 'G3', arquivo: f.arquivo ? relativo(f.arquivo) : 'api/src', detalhe: f.detalhe }))
+}
+
+const DO_KNIP = {
+  files: 'arquivo sem uso',
+  exports: 'export sem uso',
+  types: 'export de tipo sem uso',
+  nsExports: 'export sem uso',
+  nsTypes: 'export de tipo sem uso',
+  dependencies: 'dependência sem uso',
+  devDependencies: 'dependência de desenvolvimento sem uso',
+  optionalPeerDependencies: 'dependência sem uso',
+}
+
+async function semUso() {
+  const porPacote = PACOTES.map(async (pacote) => {
+    const { codigo, saida, erro } = await rodar(pacote, 'node_modules/knip/bin/knip.js', ['--reporter', 'json', '--no-progress', '--include', 'files,exports,types,nsExports,nsTypes,dependencies'])
+    let relatorio
+    try {
+      relatorio = JSON.parse(saida)
+    } catch {
+      throw new Error(`knip em ${pacote}/: ${erro || saida}`)
+    }
+    const violacoes = []
+    for (const item of relatorio.issues) {
+      for (const [tipo, rotulo] of Object.entries(DO_KNIP)) {
+        const nomes = (item[tipo] ?? []).flat().map((x) => x.name)
+        if (nomes.length === 0) continue
+        const ehDependencia = tipo.endsWith('ependencies')
+        const detalhe = tipo === 'files' ? rotulo : `${rotulo}: ${nomes.join(', ')}`
+        // Dependência: uma linha por pacote, com o nome logo depois do arquivo.
+        if (ehDependencia) for (const nome of nomes) violacoes.push({ regra: 'G10', arquivo: `${relativo(item.file, path.join(RAIZ, pacote))} ${nome}`, detalhe: rotulo })
+        else violacoes.push({ regra: 'G10', arquivo: relativo(item.file, path.join(RAIZ, pacote)), detalhe })
+      }
+    }
+    if (codigo !== 0 && violacoes.length === 0) throw new Error(`knip em ${pacote}/: ${erro || saida}`)
+    return violacoes
+  })
+  return (await Promise.all(porPacote)).flat()
+}
+
+async function arquitetura() {
+  const { verificarArquitetura } = await import('./gates/arquitetura.mjs')
+  return verificarArquitetura(RAIZ)
+}
+
+const VERIFICACOES = [
+  { nome: 'tipos (tsc)', regras: ['G1'], rodar: tipos },
+  { nome: 'lint (eslint)', regras: ['G2'], rodar: lint },
+  { nome: 'testes unitários (vitest)', regras: ['G3'], rodar: testes },
+  { nome: 'arquitetura (verificador próprio)', regras: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G11', 'G12', 'G13'], rodar: arquitetura },
+  { nome: 'código e dependência sem uso (knip)', regras: ['G10'], rodar: semUso },
+]
+
+const conhecidas = VERIFICACOES.flatMap((v) => v.regras)
+const pedidas = opcoes.so ? opcoes.so.split(',').map((r) => r.trim().toUpperCase()) : conhecidas
+const estranhas = pedidas.filter((r) => !conhecidas.includes(r))
+if (estranhas.length > 0) {
+  console.error(`Regra desconhecida: ${estranhas.join(', ')}. As regras são ${conhecidas.join(', ')}.`)
+  process.exit(2)
+}
+
+const faltando = ['node_modules', 'api/node_modules', 'web/node_modules'].filter((p) => !fs.existsSync(path.join(RAIZ, p)))
+if (faltando.length > 0) {
+  console.error(`Gates não rodaram: falta ${faltando.join(', ')}. Rode "node scripts/subir.mjs" nesta cópia e tente de novo.`)
+  process.exit(2)
+}
+
+const resultados = await Promise.all(
+  VERIFICACOES.filter((v) => v.regras.some((r) => pedidas.includes(r))).map(async (verificacao) => {
+    const inicio = Date.now()
+    let violacoes
+    try {
+      violacoes = (await verificacao.rodar()).filter((v) => pedidas.includes(v.regra))
+    } catch (erro) {
+      // Ferramenta que não roda reprova: silêncio não é aprovação.
+      violacoes = [{ regra: verificacao.regras[0], arquivo: '(ferramenta)', detalhe: `não rodou: ${primeiraLinha(erro.message)}`, completo: erro.message }]
+    }
+    return { ...verificacao, violacoes, segundos: ((Date.now() - inicio) / 1000).toFixed(1) }
+  }),
+)
+fs.rmSync(temporaria, { recursive: true, force: true })
+
+for (const r of resultados) {
+  console.log(`${r.violacoes.length === 0 ? 'ok    ' : 'FALHOU'}  ${r.nome} (${r.segundos}s)`)
+  for (const v of r.violacoes) if (v.completo) console.log(v.completo)
+}
+
+// Uma linha por regra e arquivo, na ordem das regras.
+const linhas = new Map()
+for (const { regra, arquivo, detalhe } of resultados.flatMap((r) => r.violacoes)) {
+  const chave = `${regra} ${arquivo}`
+  linhas.set(chave, [...(linhas.get(chave) ?? []), detalhe])
+}
+const numero = (chave) => Number(chave.match(/^G(\d+)/)[1])
+const ordenadas = [...linhas].sort(([a], [b]) => numero(a) - numero(b) || a.localeCompare(b))
+
+console.log()
+if (ordenadas.length === 0) {
+  console.log('Gates: nenhuma violação.')
+} else {
+  console.log(`Violações (${ordenadas.length}):`)
+  for (const [chave, detalhes] of ordenadas) {
+    console.log(`${chave} - ${primeiraLinha(detalhes[0])}${detalhes.length > 1 ? ` (e mais ${detalhes.length - 1})` : ''}`)
+  }
+  process.exitCode = 1
+}
