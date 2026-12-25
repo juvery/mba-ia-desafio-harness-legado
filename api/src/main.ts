@@ -1,7 +1,12 @@
-import { app } from './http/app'
+import { services } from './composition'
+import { env } from './config/env'
+import { createApp } from './http/app'
 
-const port = process.env.PORT || 4000
+const app = createApp(services, env)
 
-app.listen(port, () => {
-  console.log(`API rodando em http://localhost:${port}`)
-})
+function onListen() {
+  console.log(`API no ar na porta ${env.port}`)
+}
+
+if (env.host) app.listen(env.port, env.host, onListen)
+else app.listen(env.port, onListen)

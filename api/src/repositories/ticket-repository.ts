@@ -1,5 +1,8 @@
+import type { Prisma } from '@prisma/client'
 import { prisma } from './prisma'
-import { Ticket, TicketStatus } from '../domain/ticket'
+import type { Ticket, TicketDetails, TicketStatus } from '../domain/ticket'
+
+export type NewTicket = Pick<Ticket, 'title' | 'description' | 'customerId'>
 
 export type TicketFilter = {
   customerId?: string
@@ -9,15 +12,16 @@ export type TicketFilter = {
 export type TicketUpdate = Partial<Pick<Ticket, 'status' | 'assigneeId' | 'category' | 'priority' | 'triageStatus'>>
 
 export interface TicketRepository {
-  create(data: { title: string; description: string; customerId: string }): Promise<Ticket>
+  create(data: NewTicket): Promise<Ticket>
   findById(id: string): Promise<Ticket | null>
-  findByIdWithDetails(id: string): Promise<any | null>
+  findByIdWithDetails(id: string): Promise<TicketDetails | null>
+  findPendingTriage(limit: number): Promise<Ticket[]>
   list(filter: TicketFilter, page: number, pageSize: number): Promise<{ items: Ticket[]; total: number }>
   update(id: string, data: TicketUpdate): Promise<Ticket>
 }
 
-export class PrismaTicketRepository implements TicketRepository {
-  create(data: { title: string; description: string; customerId: string }) {
+class PrismaTicketRepository implements TicketRepository {
+  create(data: NewTicket) {
     return prisma.ticket.create({ data })
   }
 
@@ -38,8 +42,12 @@ export class PrismaTicketRepository implements TicketRepository {
     })
   }
 
+  findPendingTriage(limit: number) {
+    return prisma.ticket.findMany({ where: { triageStatus: 'pending' }, orderBy: { createdAt: 'asc' }, take: limit })
+  }
+
   async list(filter: TicketFilter, page: number, pageSize: number) {
-    const where: any = {}
+    const where: Prisma.TicketWhereInput = {}
     if (filter.customerId) where.customerId = filter.customerId
     if (filter.status) where.status = filter.status
     const [items, total] = await Promise.all([
