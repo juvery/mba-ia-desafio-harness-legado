@@ -148,8 +148,9 @@ function iniciar(nome, pasta, args, env) {
 }
 
 async function aguardar(servico, pronto, segundos = 60) {
-  const limite = Date.now() + segundos * 1000
-  while (Date.now() < limite && !servico.saiu) {
+  // performance.now(), e não Date.now(): no WSL o relógio de parede às vezes salta, e a espera acabaria antes ou depois da hora.
+  const limite = performance.now() + segundos * 1000
+  while (performance.now() < limite && !servico.saiu) {
     if (await pronto().catch(() => false)) return
     await esperar(200)
   }

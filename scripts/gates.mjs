@@ -156,7 +156,7 @@ if (faltando.length > 0) {
 
 const resultados = await Promise.all(
   VERIFICACOES.filter((v) => v.regras.some((r) => pedidas.includes(r))).map(async (verificacao) => {
-    const inicio = Date.now()
+    const inicio = performance.now()
     let violacoes
     try {
       violacoes = (await verificacao.rodar()).filter((v) => pedidas.includes(v.regra))
@@ -164,7 +164,7 @@ const resultados = await Promise.all(
       // Ferramenta que não roda reprova: silêncio não é aprovação.
       violacoes = [{ regra: verificacao.regras[0], arquivo: '(ferramenta)', detalhe: `não rodou: ${primeiraLinha(erro.message)}`, completo: erro.message }]
     }
-    return { ...verificacao, violacoes, segundos: ((Date.now() - inicio) / 1000).toFixed(1) }
+    return { ...verificacao, violacoes, segundos: ((performance.now() - inicio) / 1000).toFixed(1) }
   }),
 )
 fs.rmSync(temporaria, { recursive: true, force: true })
