@@ -43,3 +43,17 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** a bateria testava as formas em que o agente pensou. Passavam `const { ['env']: v } = process`, `import(pacote)` com o nome numa constante, export sem uso em arquivo de teste e qualquer arquivo numa subpasta `dist`. E a lista final juntava várias violações do mesmo arquivo numa linha só, o que escondia as outras.
 - **O que impede a repetição:** `scripts/gates/simbolos.mjs` segue o valor pelo símbolo do TypeScript, em vez de olhar o texto. A bateria ganhou 54 casos, com controles de código legítimo e casos que conferem a lista inteira, linha por linha.
 - **Commit:** `b623b40`
+
+## 7. O verificador trocava a chave pelo valor
+
+- **Agente:** Claude Code, ao corrigir o incidente 6. Quem percebeu foram duas revisões externas.
+- **O que aconteceu:** a correção cobriu as formas citadas na revisão, e não a regra. Em `import(pacotes[chave])`, o verificador lia o texto da chave no lugar do valor da propriedade: deixava passar o Express e reprovava um import do Zod cuja chave se chamava `express`. Também perdia `process` guardado numa propriedade.
+- **O que impede a repetição:** `scripts/gates/simbolos.mjs` calcula os valores possíveis de cada expressão, e a bateria tem casos indiretos com a lista exata de violações e casos legítimos com os mesmos nomes. O que fica fora do alcance está escrito em `docs/gates.md`.
+- **Commit:** `613788f`
+
+## 8. Regra que só conferia o que a ferramenta mostra
+
+- **Agente:** Claude Code, na G1, na G3, na G10, na G12, na G13 e na G14. Quem percebeu foram as mesmas revisões.
+- **O que aconteceu:** cada regra parava no limite da ferramenta ou no exemplo que a motivou. O knip não acusa css nem json, o Vitest dá como certo um teste pulado, e a soma de dois projetos do `tsc` contava o mesmo erro duas vezes. O worker podia usar o Prisma importando o cliente do repositório, e um documento podia mandar rodar na raiz um script que só existe em outro pacote.
+- **O que impede a repetição:** cada lacuna virou regra e caso em `scripts/gates/casos.mjs`, que passou a 196 casos.
+- **Commit:** `613788f`
