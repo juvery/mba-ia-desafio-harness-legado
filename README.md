@@ -11,7 +11,7 @@ O sistema é o do [repositório base](https://github.com/devfullcycle/mba-ia-des
 
 ## Como rodar
 
-Pré-requisitos: Linux ou macOS (no Windows, WSL), Node.js 22 ou superior, Docker com `docker compose` e Git.
+Pré-requisitos: Linux ou macOS (no Windows, WSL), Node.js LTS (22.13 ou superior), Docker com `docker compose` e Git.
 
 Todos os comandos rodam na raiz do repositório, sem nenhum passo antes.
 

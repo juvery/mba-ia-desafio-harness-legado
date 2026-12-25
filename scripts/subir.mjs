@@ -7,7 +7,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { setTimeout as esperar } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
-import { ANEXOS, compose, encerrarProcessos, ErroDeAmbiente, ESTADO, executar, exigirDocker, LOGS, MARCA, PORTA_INICIAL, principal, PROJETO, RAIZ } from './lib/copia.mjs'
+import { ANEXOS, compose, encerrarProcessos, ErroDeAmbiente, ESTADO, executar, exigirDocker, exigirNode, LOGS, MARCA, PORTA_INICIAL, principal, PROJETO, RAIZ } from './lib/copia.mjs'
 
 const HOST = '127.0.0.1'
 const naRaiz = (...partes) => path.join(RAIZ, ...partes)
@@ -166,6 +166,7 @@ function ativarHook() {
 }
 
 await principal(async () => {
+  exigirNode()
   exigirDocker()
   fs.mkdirSync(LOGS, { recursive: true })
   fs.mkdirSync(ANEXOS, { recursive: true })

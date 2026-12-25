@@ -61,6 +61,11 @@ export async function encerrarProcessos() {
   return inicial.size
 }
 
+export function exigirNode() {
+  const [maior, menor] = process.versions.node.split('.').map(Number)
+  if (maior < 22 || (maior === 22 && menor < 13)) throw new ErroDeAmbiente(`O Balcão precisa do Node.js 22.13 ou superior, e este é o ${process.version}.`)
+}
+
 export function exigirDocker() {
   if (process.platform === 'win32') throw new ErroDeAmbiente('No Windows, rode dentro do WSL.')
   if (!executar('docker', ['compose', 'version']).ok) throw new ErroDeAmbiente('Não achei o "docker compose". Instale o Docker e tente de novo.')

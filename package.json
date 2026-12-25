@@ -5,7 +5,7 @@
   "description": "Ferramentas do harness do Balcão. O código do produto fica em api/ e web/.",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "subir": "node scripts/subir.mjs",
