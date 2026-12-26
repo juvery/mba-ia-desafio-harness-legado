@@ -38,6 +38,7 @@ Rode na raiz, em Linux, macOS ou WSL.
 - `api/src/domain/`: tipos e erros. Serviço lança `DomainError`; o status HTTP fica em `api/src/http/errors.ts`.
 - `api/src/composition.ts`: liga as camadas. Serviço novo entra aqui e em `api/src/services/index.ts`.
 - O front não importa nada de `api/`.
+- Import com o nome do módulo à vista, e nunca o `process` inteiro numa função: o que o verificador não consegue conferir reprova (G15).
 
 ## Antes de terminar
 

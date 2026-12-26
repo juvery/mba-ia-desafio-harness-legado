@@ -12,11 +12,12 @@ import { ESTADO, executar, principal, RAIZ } from './lib/copia.mjs'
 
 function rodarGates(pasta, regra) {
   return new Promise((resolve) => {
-    const processo = spawn(process.execPath, [path.join(import.meta.dirname, 'gates.mjs'), '--raiz', pasta, '--so', regra], { stdio: ['ignore', 'pipe', 'pipe'] })
+    // Um gate que trava também é um gate que não funciona.
+    const processo = spawn(process.execPath, [path.join(import.meta.dirname, 'gates.mjs'), '--raiz', pasta, '--so', regra], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 })
     let saida = ''
     processo.stdout.on('data', (p) => (saida += p))
     processo.stderr.on('data', (p) => (saida += p))
-    processo.on('close', (codigo) => resolve({ codigo, saida }))
+    processo.on('close', (codigo, sinal) => resolve({ codigo, saida: sinal ? `${saida}não terminou em 60 s` : saida }))
   })
 }
 
@@ -40,7 +41,10 @@ function ignoradosCertos(ignorados) {
 
 async function testar(caso) {
   if (caso.ignorados) return ignoradosCertos(caso.ignorados)
-  if (caso.confere) return { certo: caso.confere(), saida: '' }
+  if (caso.confere) {
+    const problemas = await caso.confere()
+    return { certo: problemas.length === 0, saida: problemas.join('\n') }
+  }
   const pasta = arvoreDeTrabalho()
   try {
     for (const [arquivo, codigo] of Object.entries(caso.arquivos ?? {})) {

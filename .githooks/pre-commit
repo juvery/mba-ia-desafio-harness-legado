@@ -7,4 +7,4 @@ if ! command -v node >/dev/null 2>&1; then
   echo "Commit bloqueado: o hook precisa do Node.js no PATH." >&2
   exit 1
 fi
-exec node scripts/gates-do-commit.mjs --so G1,G2,G4,G5,G6,G7,G8,G9,G11,G12,G13,G14
+exec node scripts/gates-do-commit.mjs --so G1,G2,G4,G5,G6,G7,G8,G9,G11,G12,G13,G14,G15

@@ -24,23 +24,27 @@ Um arquivo pode estar em mais de um projeto do TypeScript. O mesmo erro, com pos
 | G9 | Import circular | Verificador próprio |
 | G10 | Arquivo, export ou dependência sem uso, inclusive export em arquivo de teste | knip, em `api/knip.json` e `web/knip.json`, e verificador próprio para css, json e imagem |
 | G11 | Endereço fixo no código ou no `docker-compose.yml` | Verificador próprio |
-| G12 | Prisma, ou o cliente de `api/src/repositories/prisma.ts`, fora de `api/src/repositories/` | Verificador próprio |
+| G12 | Prisma fora de `api/src/repositories/`, inclusive o cliente pronto que outro repositório reexporte ou devolva | Verificador próprio |
 | G13 | Supressão de gate e teste desligado | Verificador próprio |
 | G14 | Documentação que cita o que não existe | Verificador próprio |
+| G15 | Import ou leitura de ambiente que o verificador não consegue conferir | Verificador próprio |
 
 O verificador próprio (`scripts/gates/arquitetura.mjs`) lê a árvore sintática de cada arquivo com o compilador do TypeScript. Assim ele conta toda forma de importar, inclusive as que somem do JavaScript gerado: `import type`, `import('x').Tipo`, `export from`, `require` e `import()`.
 
-Quando o destino do import ou a chave lida não está escrito ali mesmo, `scripts/gates/simbolos.mjs` calcula o que a expressão pode valer, pelo símbolo que o TypeScript dá a cada nome. Ele segue:
+Quando o nome do módulo não está escrito ali mesmo, ou quando o `process` passa de mão em mão, ele segue o valor, sem executar nada do código analisado. São duas buscas, pelo símbolo que o TypeScript dá a cada nome:
 
-- constante, apelido, atribuição e valor vindo de outro arquivo;
-- propriedade de objeto, item de lista, enum e membro estático, com a chave escrita ou calculada: `pacotes[chave]`;
-- desestruturação, em qualquer nível;
-- argumento passado e valor devolvido por função do repositório;
-- `createRequire`, quando vem mesmo de `node:module`.
+- para trás, `scripts/gates/valores.mjs` calcula tudo o que o `x` de um `import(x)` pode valer;
+- para a frente, `scripts/gates/fluxo.mjs` segue `process`, `import.meta`, `require` e o cliente do Prisma, uso por uso.
 
-Se a expressão pode valer mais de uma coisa, cada valor conta. O que vale é a origem, e não o nome: `{ express: 'zod' }['express']` carrega o Zod e passa, e uma variável local chamada `process` também.
+| O que ele acha | Resultado |
+|---|---|
+| Algo proibido chega lá | Acusa a regra que o proíbe: G4 a G9 ou G12 |
+| Tudo o que pode chegar lá é permitido | Passa |
+| Falta saber algum valor, ou o rastro se perde | Acusa a G15, além das regras do que já se conhece |
 
-Não é acusado o que só se conhece em execução: texto lido de arquivo ou da rede, valor que passou por uma função de biblioteca (`['open', 'ai'].join('')`, `map`, `eval`) e objeto montado ou alterado aos poucos. Achou uma forma dessas no código? Acrescente o caso à bateria e ensine o verificador.
+Ele só segue os usos que conhece: constante, atribuição, objeto, lista, desestruturação, classe, argumento e retorno de função, arquivo do projeto. Qualquer outro, como entregar o `process` a uma biblioteca ou guardá-lo num `Map`, conta como rastro perdido. Assim, a forma em que ninguém pensou tende a virar G15, e não silêncio.
+
+Vale a origem, e não o nome: `{ express: 'zod' }['express']` carrega o Zod e passa, e uma variável local chamada `process` também. Vale a última definição de uma propriedade, e o valor padrão só conta quando pode ser usado.
 
 O knip só acusa arquivo de código. Em `api/src` e `web/src`, css, json e imagem contam como usados quando algum arquivo os importa, quando aparecem em `new URL('./arquivo', import.meta.url)` ou no `index.html`, ou quando um css em uso os cita em `@import` ou `url()`. Arquivo lido por `fs` ou achado por `import.meta.glob` com curinga é acusado, porque o nome dele não aparece no código.
 
@@ -50,13 +54,35 @@ Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `
 
 **G11, sem endereço fixo.** O Balcão tinha `localhost:4000` em três arquivos do front, `localhost:5173` no CORS e `/tmp/balcao/uploads` como valor padrão. Com duas cópias no ar, o front da segunda falava com a API da primeira, sem erro nenhum. A regra vale também para `config/`: um valor padrão ali esconde a variável que faltou.
 
-**G12, Prisma só no repositório.** A G4 protege a camada HTTP, mas o worker criava um cliente próprio e gravava direto no banco. A consulta da triagem ficava fora dos repositórios e sem teste. Importar o cliente pronto de `api/src/repositories/prisma.ts` dá no mesmo e também é barrado.
+**G12, Prisma só no repositório.** A G4 protege a camada HTTP, mas o worker criava um cliente próprio e gravava direto no banco. A consulta da triagem ficava fora dos repositórios e sem teste. Importar o cliente pronto de `api/src/repositories/prisma.ts` dá no mesmo e também é barrado, como o repositório que entrega a outro arquivo o cliente, uma tabela dele ou a transação.
 
 **G13, nada escondido.** O `CLAUDE.md` antigo mandava usar `any` "para não travar a entrega". Barrado o `any`, o próximo atalho é o comentário de supressão, o teste desligado (`it.skip` ou `{ skip: true }`) ou a tag que faz o knip ignorar o export.
 
 **G14, a documentação não mente.** O `CLAUDE.md` antigo citava pastas que não existiam (`controllers`, `store`, `tests`) e um script de migrate que ninguém criou. A regra confere caminhos, scripts npm (no pacote em que o comando roda: o do `--prefix`, o do `cd` ou a raiz) e links dos documentos, o limite de 60 linhas do `AGENTS.md` e os commits de `docs/incidentes.md`.
 
-Cada uma tem um exemplo em `exemplos-de-violacao/`:
+**G15, na dúvida, reprova.** O verificador deixava passar o que não conseguia calcular, e cada revisão achava uma forma nova: `import(pacote)` com o nome vindo de um objeto alterado, de um callback ou de uma classe derivada. Agora quem escreve o código precisa deixar o destino à vista:
+
+| Reprova | Passa |
+|---|---|
+| `(nome: string) => import(nome)` | `(nome: 'zod' \| 'pino') => import(nome)`: o `tsc` cobra os nomes de quem chama |
+| ``import(`./idiomas/${idioma}.json`)`` | O mesmo, com `idioma: 'pt' \| 'en'` |
+| `import(nome as 'zod')`: a asserção não prova nada | `if (nome === 'zod') import(nome)`: a comparação prova |
+| `registrar(process)`, com uma função de biblioteca | `registrar(process.pid)`, ou o valor pronto da configuração |
+
+`vi.spyOn(process, 'exit')` e `once(process, 'SIGTERM')` também passam, porque dizem de que precisam. Em `config/`, onde ler o ambiente é permitido, o `process` pode ir a qualquer lugar.
+
+Os tipos das bibliotecas não são lidos. O que vem de `useState<Idioma>('pt')` ou de `z.infer` precisa passar por um nome com o tipo escrito: `const atual: Idioma = idioma`.
+
+G4 a G9 e G12 só acusam o que está provado. Quem filtra com `--so` precisa pedir a G15 junto.
+
+Quatro coisas ficam sem conferir:
+
+- código guardado em texto: `eval`, `new Function`;
+- o que uma biblioteca faz por conta própria: `vi.importActual('openai')`;
+- tipo que mente: um `any` posto num nome de tipo fechado, como `const c: { nome: 'zod' } = JSON.parse(texto)`, ou uma guarda escrita à mão, `(s): s is 'zod' => true`;
+- o objeto global inteiro: `JSON.stringify(globalThis)`.
+
+Cada regra própria tem um exemplo em `exemplos-de-violacao/`:
 
 ```bash
 git apply exemplos-de-violacao/G11-endereco-fixo.patch
@@ -79,4 +105,10 @@ node scripts/testar-gates.mjs
 bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 ```
 
-O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
+O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que passa de 60 segundos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
+
+A bateria também gera mais de 1.400 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs` ou em `fluxo.mjs`, rode mais programas, com outra semente:
+
+```bash
+node scripts/gates/programas.mjs 5000 42
+```

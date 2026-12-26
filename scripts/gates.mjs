@@ -137,7 +137,7 @@ const VERIFICACOES = [
   { nome: 'tipos (tsc)', regras: ['G1'], rodar: tipos },
   { nome: 'lint (eslint)', regras: ['G2'], rodar: lint },
   { nome: 'testes unitários (vitest)', regras: ['G3'], rodar: testes },
-  { nome: 'arquitetura (verificador próprio)', regras: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G11', 'G12', 'G13'], rodar: arquitetura },
+  { nome: 'arquitetura (verificador próprio)', regras: ['G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G11', 'G12', 'G13', 'G15'], rodar: arquitetura },
   { nome: 'documentação (verificador próprio)', regras: ['G14'], rodar: documentacao },
   { nome: 'código e dependência sem uso (knip e verificador próprio)', regras: ['G10'], rodar: semUso },
 ]

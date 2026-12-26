@@ -81,12 +81,13 @@ Logs, testes de integração, IA real e problemas comuns estão em [docs/ambient
 | G12 | Só `api/src/repositories/` usa o Prisma | Verificador próprio |
 | G13 | Nenhum comentário de supressão nem teste desligado | Verificador próprio |
 | G14 | A documentação só cita o que existe | Verificador próprio |
+| G15 | Nenhum import nem leitura de ambiente que o verificador não consiga conferir | Verificador próprio |
 
-O verificador próprio lê a árvore sintática com o compilador do TypeScript (`scripts/gates/arquitetura.mjs`), porque os imports só de tipo somem do JavaScript gerado e várias ferramentas não os contam.
+O verificador próprio lê a árvore sintática com o compilador do TypeScript (`scripts/gates/arquitetura.mjs`), porque os imports só de tipo somem do JavaScript gerado e várias ferramentas não os contam. Ele também segue o nome que chega a um import e o caminho que `process` e `require` fazem pelo código. O que não consegue seguir reprova, pela G15.
 
 ### Exemplos de violação das regras próprias
 
-As regras G11 a G14 são deste fork. A motivação de cada uma está em [docs/gates.md](docs/gates.md#as-regras-próprias). Para ver uma delas barrar, aplique o exemplo, rode os gates e desfaça:
+As regras G11 a G15 são deste fork. A motivação de cada uma está em [docs/gates.md](docs/gates.md#as-regras-próprias). Para ver uma delas barrar, aplique o exemplo, rode os gates e desfaça:
 
 ```bash
 git apply exemplos-de-violacao/G11-endereco-fixo.patch
@@ -100,6 +101,7 @@ git apply -R exemplos-de-violacao/G11-endereco-fixo.patch
 | G12 | `exemplos-de-violacao/G12-prisma-fora-do-repositorio.patch` |
 | G13 | `exemplos-de-violacao/G13-supressao.patch` |
 | G14 | `exemplos-de-violacao/G14-documento-que-mente.patch` |
+| G15 | `exemplos-de-violacao/G15-import-sem-nome.patch` |
 
 ### Hook e teste dos gates
 

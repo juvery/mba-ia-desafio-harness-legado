@@ -146,20 +146,20 @@ export function recursosSemUso(raizBruta, pacote) {
   const raiz = fs.realpathSync(raizBruta)
   const recursos = new Set(listarArquivos(raiz, `${pacote}/src`, (nome) => !ehCodigo(nome) && !nome.startsWith('.')))
   const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), 'utf8')
+  const codigo = listarArquivos(raiz, pacote)
+  const modulos = new Set(codigo.map((arquivo) => arquivo.replace(/(?:\/index)?\.\w+$/, '')))
   const usados = new Set()
   const usar = (de, alvo) => {
     const limpo = path.posix.join(path.posix.dirname(de), alvo.replace(/[?#].*$/, ''))
-    // require('./dados') também carrega dados.json.
-    for (const arquivo of [limpo, `${limpo}.json`]) {
-      if (!recursos.has(arquivo) || usados.has(arquivo)) continue
-      usados.add(arquivo)
-      if (!arquivo.endsWith('.css')) continue
-      const css = ler(arquivo).replace(/\/\*[\s\S]*?\*\//g, '')
-      for (const [, importado, url] of css.matchAll(/@import\s+["']([^"']+)["']|url\(\s*["']?([^"')\s]+)/g)) usar(arquivo, importado ?? url)
-    }
+    // require('./dados') só carrega dados.json quando não há dados.ts nem dados/index.ts.
+    const arquivo = recursos.has(limpo) || modulos.has(limpo) ? limpo : `${limpo}.json`
+    if (!recursos.has(arquivo) || usados.has(arquivo)) return
+    usados.add(arquivo)
+    if (!arquivo.endsWith('.css')) return
+    const css = ler(arquivo).replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, importado, url] of css.matchAll(/@import\s+["']([^"']+)["']|url\(\s*["']?([^"')\s]+)/g)) usar(arquivo, importado ?? url)
   }
 
-  const codigo = listarArquivos(raiz, pacote)
   const { fonteDe, especificadores } = analisar(raiz, codigo)
   for (const arquivo of codigo) for (const { texto } of especificadores(fonteDe(arquivo))) if (texto.startsWith('.')) usar(arquivo, texto)
   const pagina = `${pacote}/index.html`
@@ -179,56 +179,67 @@ export function verificarArquitetura(raizBruta) {
   const opcoes = { api: opcoesDoPacote(raiz, 'api'), web: opcoesDoPacote(raiz, 'web') }
   const grafo = new Map()
 
-  /** Caminho relativo à raiz do arquivo do repositório importado, ou o nome do pacote. */
+  /** Caminho relativo à raiz do arquivo do repositório importado, ou os nomes por que se conhece o pacote. */
   const resolver = (de, especificador) => {
-    const limpo = especificador.replace(/[?#].*$/, '')
+    // O # no começo é apelido do package.json; no meio, como ?, é o que o Vite aceita depois do nome.
+    const limpo = especificador.replace(/(?!^)[?#].*$/, '')
     const absoluto = path.join(raiz, de)
-    const achado = ts.resolveModuleName(limpo, absoluto, opcoes[de.split('/')[0]] ?? {}, ts.sys).resolvedModule?.resolvedFileName
-    const real = achado ? ts.sys.realpath(achado) : limpo.startsWith('.') ? path.resolve(path.dirname(absoluto), limpo) : undefined
+    const achado = ts.resolveModuleName(limpo, absoluto, opcoes[de.split('/')[0]] ?? {}, ts.sys).resolvedModule
+    // Para o Vite, o caminho que começa com / parte da pasta do pacote.
+    const pasta = limpo.startsWith('/') ? path.join(raiz, de.split('/')[0]) : path.dirname(absoluto)
+    const real = achado ? ts.sys.realpath(achado.resolvedFileName) : /^[./]/.test(limpo) ? path.join(pasta, limpo) : undefined
     const relativo = real && path.relative(raiz, real).split(path.sep).join('/')
-    if (relativo && !relativo.startsWith('..') && !relativo.split('/').includes('node_modules')) return { local: relativo }
-    return { pacote: limpo }
+    if (relativo && !relativo.startsWith('..') && !relativo.split('/').includes('node_modules')) return { local: relativo, pacotes: [] }
+    // Um caminho até node_modules ou um apelido no package.json chega ao mesmo pacote com outro nome.
+    return { pacotes: [limpo, achado?.packageId?.name, relativo?.split('node_modules/').at(-1)].filter(Boolean) }
   }
 
   const arquivos = [...listarArquivos(raiz, 'api'), ...listarArquivos(raiz, 'web')]
-  const { fonteDe, especificadores, leiturasDoAmbiente } = analisar(raiz, arquivos)
+  const { fonteDe, especificadores, leiturasDoAmbiente, entradasDoPrisma, duvidas } = analisar(raiz, arquivos)
   for (const arquivo of arquivos) {
     const fonte = fonteDe(arquivo)
     const naApi = dentro(arquivo, 'api/src')
     const noFront = dentro(arquivo, 'web/src')
     const vizinhos = new Set()
+    const semPrisma = naApi && !dentro(arquivo, 'api/src/repositories')
+    const linhasDoPrisma = new Set()
 
     for (const { texto: especificador, linha } of especificadores(fonte)) {
-      const { local, pacote = '' } = resolver(arquivo, especificador)
-      const prisma = ehPacote(pacote, '@prisma/client') || ehPacote(pacote, '.prisma/client')
+      const { local, pacotes } = resolver(arquivo, especificador)
+      const usa = (...nomes) => nomes.some((nome) => pacotes.some((pacote) => ehPacote(pacote, nome)))
+      const prisma = usa('@prisma/client', '.prisma/client')
       if (local) vizinhos.add(local)
 
       if (dentro(arquivo, 'api/src/http') && (prisma || (local && dentro(local, 'api/src/repositories')))) {
         acusar('G4', arquivo, `a camada HTTP não acessa dados: tire o import de "${especificador}" e chame um serviço`, linha)
       }
       if (dentro(arquivo, 'api/src/services')) {
-        const express = ['express', 'multer', 'express-serve-static-core', '@types/express', '@types/multer'].some((p) => ehPacote(pacote, p))
-        if (express || (local && dentro(local, 'api/src/http'))) {
+        if (usa('express', 'multer', 'express-serve-static-core', '@types/express', '@types/multer') || (local && dentro(local, 'api/src/http'))) {
           acusar('G6', arquivo, `serviço não conhece HTTP: tire o import de "${especificador}" e receba dados do domínio`, linha)
         }
       }
-      if (ehPacote(pacote, 'openai') && !dentro(arquivo, 'api/src/integrations')) {
+      if (usa('openai') && !dentro(arquivo, 'api/src/integrations')) {
         acusar('G7', arquivo, `"${especificador}" só pode ser importado em api/src/integrations/`, linha)
       }
       if (dentro(arquivo, 'web') && local && dentro(local, 'api')) {
         acusar('G8', arquivo, `o front não importa a API: declare em web/src/ o que vem de "${especificador}"`, linha)
       }
-      if (naApi && (prisma || local === CLIENTE_DO_PRISMA) && !dentro(arquivo, 'api/src/repositories')) {
+      if (semPrisma && (prisma || local === CLIENTE_DO_PRISMA)) {
+        linhasDoPrisma.add(linha)
         acusar('G12', arquivo, 'só api/src/repositories/ fala com o Prisma: crie ou use um repositório', linha)
       }
     }
 
-    if (naApi && !dentro(arquivo, 'api/src/config')) {
-      for (const linha of leiturasDoAmbiente(fonte, 'process')) acusar('G5', arquivo, 'process.env só em api/src/config/: receba o valor pronto da configuração', linha)
+    // O cliente também chega por outro repositório, que o reexporte ou o devolva.
+    for (const linha of new Set(semPrisma ? entradasDoPrisma(fonte) : [])) {
+      if (!linhasDoPrisma.has(linha)) acusar('G12', arquivo, 'o cliente do Prisma chega aqui por um repositório: ele deve expor consultas, e não o cliente', linha)
     }
-    if (noFront && !dentro(arquivo, 'web/src/config')) {
-      for (const linha of leiturasDoAmbiente(fonte, 'meta')) acusar('G5', arquivo, 'import.meta.env só em web/src/config/: importe o valor de lá', linha)
+    const ambiente = naApi && !dentro(arquivo, 'api/src/config') ? 'process' : noFront && !dentro(arquivo, 'web/src/config') ? 'meta' : undefined
+    if (ambiente) {
+      const conselho = ambiente === 'process' ? 'process.env só em api/src/config/: receba o valor pronto da configuração' : 'import.meta.env só em web/src/config/: importe o valor de lá'
+      for (const linha of leiturasDoAmbiente(fonte, ambiente)) acusar('G5', arquivo, conselho, linha)
     }
+    for (const { detalhe, linha } of duvidas(fonte, ambiente)) acusar('G15', arquivo, detalhe, linha)
     if (dentro(arquivo, 'api/src/services')) {
       for (const { texto, linha } of usosDoNamespaceExpress(fonte)) acusar('G6', arquivo, `serviço não conhece HTTP: troque o tipo global "${texto}" por um tipo do domínio`, linha)
     }
