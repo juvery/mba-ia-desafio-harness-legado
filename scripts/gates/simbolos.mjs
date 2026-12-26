@@ -42,7 +42,14 @@ const PERDIDO = {
   carregador: 'daqui em diante não dá para saber que módulos isto carrega: use import com o nome do módulo, e não require ou module',
 }
 
-export function analisar(raiz, arquivos) {
+// O projeto inteiro leva um ou dois segundos. Um código que passe disto reprova, com aviso, em vez de prender o commit.
+const PRAZO_EM_SEGUNDOS = 60
+
+export function analisar(raiz, arquivos, segundos = PRAZO_EM_SEGUNDOS) {
+  const fim = performance.now() + segundos * 1000
+  const vigiar = () => {
+    if (performance.now() > fim) throw new Error(`a análise passou de ${segundos} s. Procure, no que mudou, uma expressão enorme ou um objeto com process, require ou Prisma que muitas funções leem e alteram`)
+  }
   const projeto = abrirProjeto(raiz, arquivos)
   // Que arquivo um import(x) carrega depende do valor de x, e o que um arquivo recebe depende de quem o carrega. Começa pelos
   // nomes escritos ali mesmo e repete até não achar arquivo novo.
@@ -63,7 +70,8 @@ export function analisar(raiz, arquivos) {
   const comNome = chamadas.filter((no) => ts.isCallExpression(no) && no.arguments[0] && ts.isStringLiteralLike(no.arguments[0]))
   anotar(comNome.map((chamada) => ({ chamada, nomes: [chamada.arguments[0].text] })))
   for (;;) {
-    const valores = calcularValores(projeto, carregados)
+    vigiar()
+    const valores = calcularValores(projeto, carregados, vigiar)
     const achados = rastrear(projeto, valores, arquivos.map(projeto.fonteDe))
     if (!anotar(achados.cargas)) return { fonteDe: projeto.fonteDe, ...responder(projeto, valores, achados) }
   }
@@ -207,13 +215,16 @@ function responder({ indice }, { valoresDe, textosDe }, { destinos, recursos, le
     return linhaDe(fonte, (declaracao && ts.findAncestor(declaracao, ts.isImportDeclaration)?.moduleSpecifier) || declaracao || nome)
   })
 
-  /** Lugares em que o código esconde o que as regras precisam ver. `ambiente` fica de fora onde ler o ambiente é permitido. */
+  /**
+   * Lugares em que o código esconde o que as regras precisam ver: `sobre` diz se é um `modulo` ou o `ambiente`. O segundo
+   * parâmetro fica de fora onde ler o ambiente é permitido.
+   */
   function duvidas(fonte, ambiente) {
     const semNome = destinosDe(fonte).filter((no) => textosDe(no).includes(undefined))
     const semRastro = [...(AMBIENTES[ambiente] ?? []), 'carregador'].flatMap((oque) => perdidosDe[oque](fonte)
       // O objeto global inteiro vai para muitas funções de teste, e dele só conta a propriedade de nome desconhecido.
-      .filter((no) => oque !== 'global' || !ts.isCallExpression(no)).map((no) => ({ no, detalhe: PERDIDO[oque] })))
-    return [...semNome.map((no) => ({ no, detalhe: valoresDe(no).includes(DUVIDA_DO_AS) ? COM_ASSERCAO : SEM_NOME })), ...semRastro].map(({ no, detalhe }) => ({ detalhe, linha: linhaDe(fonte, no) }))
+      .filter((no) => oque !== 'global' || !ts.isCallExpression(no)).map((no) => ({ no, sobre: oque === 'carregador' ? 'modulo' : 'ambiente', detalhe: PERDIDO[oque] })))
+    return [...semNome.map((no) => ({ no, sobre: 'modulo', detalhe: valoresDe(no).includes(DUVIDA_DO_AS) ? COM_ASSERCAO : SEM_NOME })), ...semRastro].map(({ no, ...duvida }) => ({ ...duvida, linha: linhaDe(fonte, no) }))
   }
 
   return { especificadores, leiturasDoAmbiente, entradasDoPrisma, duvidas }

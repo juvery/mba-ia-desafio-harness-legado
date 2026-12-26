@@ -18,6 +18,19 @@ export function valor(campo, conteudo) {
   return doCampo.get(conteudo)
 }
 
+// Um símbolo só serve de chave. Guarda-se como texto, com uma marca que nenhum nome escrito no código tem.
+const MARCA = '\u{F8FF}'
+export const simbolo = (nome) => valor('texto', MARCA + nome)
+export const ehTexto = (v) => v.texto !== undefined && !v.texto.startsWith(MARCA)
+
+// Nomes de função que a linguagem chama por conta própria. Com o objeto no `this`: `${x}` chama x.toString, `x + 1`, x.valueOf,
+// `await x`, x.then, e `for...of`, x[Symbol.iterator].
+const PROTOCOLO = /^(?:then|next|toJSON)$/
+const COMO_TEXTO = /^(?:toString|toLocaleString|valueOf)$/
+/** O valor guardado aí pode ir parar na mão da linguagem. */
+export const ehDoProtocolo = (chave) => PROTOCOLO.test(chave) || Boolean(chave?.startsWith(`${MARCA}Symbol.`))
+export const ehChamadaPelaLinguagem = (chave) => ehDoProtocolo(chave) || COMO_TEXTO.test(chave)
+
 export const DUVIDA = valor('estado', 'dúvida')
 /** Dúvida que nem o tipo tira: um texto qualquer, ou o que Object.defineProperty troca sem o compilador ver. */
 export const DUVIDA_FIRME = valor('estado', 'dúvida apesar do tipo')

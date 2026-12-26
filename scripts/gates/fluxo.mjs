@@ -20,7 +20,7 @@
 import ts from 'typescript'
 import { nomeDoAcesso, OBJETO_GLOBAL } from './indice.mjs'
 import { ehAcesso, ehPadrao, funcaoDo, limpar, parteDe, topoDe } from './sintaxe.mjs'
-import { ehClasse, ehConhecido, ehDuvida, ehFuncao, ehLista, GLOBAL, INDEFINIDO, OUTRO, valor } from './valor.mjs'
+import { ehChamadaPelaLinguagem, ehClasse, ehConhecido, ehDoProtocolo, ehDuvida, ehFuncao, ehLista, GLOBAL, INDEFINIDO, OUTRO, valor } from './valor.mjs'
 
 const K = ts.SyntaxKind
 const LIMITE_DE_USOS = 5000
@@ -61,9 +61,6 @@ export const DEVOLVE_O_ARGUMENTO = /^(?:Object\.(?:freeze|seal)|Promise\.resolve
 // Recebem o valor e, ao lado, o nome da propriedade ou do evento de que precisam: spyOn(process, 'exit').
 const DIZ_DE_QUE_PRECISA = /^(?:(?:.*\.)?(?:spyOn|spy|stub|replace|method|on|once)|(?:Object|Reflect)\.\w+)$/s
 
-// A própria linguagem chama a função que está numa destas propriedades: `await x` chama x.then, e `for...of`, x[Symbol.iterator].
-const PELA_LINGUAGEM = /^(?:then|next|toJSON|Symbol\.(?!for ).+)$/
-
 const INDIRETA = /^(?:call|apply|bind)$/
 const ehPosicao = (chave) => chave === ITEM || /^\d+$/.test(chave ?? '')
 const casa = (chave, lida) => lida === undefined || chave === ALGUMA || (chave === ITEM ? ehPosicao(lida) : chave === lida)
@@ -79,7 +76,7 @@ export const construtorDe = (classe) => classe.members.find((m) => ts.isConstruc
 /** O decorador recebe o que decora e pode trocá-lo. */
 export const temDecorador = (d) => ts.canHaveDecorators(d) && Boolean(ts.getDecorators(d)?.length)
 
-export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedade, ehPrivada, donoDe, chavesDoAcesso, chavesDoNome, chavesDaParte, nomeGlobal, ehNumero, vemDeFora, carregamDe }) {
+export function criarFluxo({ indice, conta, par, valoresDe, chavesDe, propriedade, ehPrivada, donoDe, chavesDoAcesso, chavesDoNome, chavesDaParte, nomeGlobal, ehNumero, vemDeFora, carregamDe, sobra, defineMesmo, retornos, daOrigem }) {
   // ---- Um passo ----
 
   /** Para onde vai, dali, o valor da expressão: os próximos lugares e os usos que terminam ali. */
@@ -95,14 +92,18 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
 
   function daExpressao(r, no) {
     // Dentro dos métodos do objeto, ele é o `this`.
-    if (ts.isObjectLiteralExpression(no)) for (const p of no.properties) irAoThis(r, ts.isPropertyAssignment(p) ? limpar(p.initializer) : p)
+    if (ts.isObjectLiteralExpression(no)) {
+      for (const p of no.properties) irAoThis(r, funcaoDaParte(p))
+      if (no.properties.some(trazFuncaoDeFora)) usar(r, 'fuga', no)
+    }
     const topo = topoDe(no)
     const pai = topo.parent
     if (naoLeva(no)) return undefined
-    if (ts.isVariableDeclaration(pai) || ts.isParameter(pai) || ts.isBindingElement(pai)) return receber(r, pai)
+    if (ts.isVariableDeclaration(pai)) return receber(r, pai)
+    if (ts.isParameter(pai) || ts.isBindingElement(pai)) return sobra(pai) ? undefined : receber(r, pai)
     if (ts.isPropertyDeclaration(pai)) return membro(r, pai)
     if (ts.isEnumMember(pai)) return guardar(r, donoDe(pai.parent), pai.name.text, pai)
-    if (ts.isShorthandPropertyAssignment(pai) && pai.objectAssignmentInitializer === topo) return destino(r, pai.name)
+    if (ts.isShorthandPropertyAssignment(pai) && pai.objectAssignmentInitializer === topo) return sobra(pai) ? undefined : destino(r, pai.name)
     if (ts.isPropertyAssignment(pai) || ts.isShorthandPropertyAssignment(pai)) return ehPadrao(pai.parent) ? undefined : naPropriedade(r, pai)
     if (ts.isArrayLiteralExpression(pai)) {
       const antes = pai.elements.slice(0, pai.elements.indexOf(topo))
@@ -113,6 +114,7 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
     if (ts.isBinaryExpression(pai)) {
       const operador = pai.operatorToken.kind
       if (operador === K.InstanceOfKeyword && indice.citados.has('hasInstance')) return usar(r, 'fuga', pai)
+      if (pai.right === topo && sobra(pai)) return undefined
       if (pai.right === topo && ATRIBUEM.has(operador)) destino(r, pai.left)
       return (pai.right === topo ? VALEM_O_DIREITO : VALEM_O_ESQUERDO).has(operador) ? ir(r, pai) : undefined
     }
@@ -123,9 +125,34 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
     if (ts.isForOfStatement(pai)) return pai.expression === topo ? usar(r, 'percorrida', pai) : undefined
     // Num texto entre crases o valor vira texto, a não ser que uma função o receba.
     if (ts.isTemplateSpan(pai) && !ts.isTaggedTemplateExpression(pai.parent.parent)) return undefined
-    if (ts.isExpressionWithTypeArguments(pai) && indice.baseDe(ts.findAncestor(pai, ts.isClassLike))) return undefined
+    if (ts.isExpressionWithTypeArguments(pai)) {
+      const classe = ts.findAncestor(pai, ts.isClassLike)
+      return indice.baseDe(classe) && !indice.baseEmDuvida(classe) ? undefined : usar(r, 'fuga', pai)
+    }
     return usar(r, 'fuga', pai)
   }
+
+  const funcaoDaParte = (p) => (p.initializer ? limpar(p.initializer) : p)
+  /**
+   * A parte dá ao objeto uma função que a linguagem chama, que não está escrita ali e que usa o `this`: um toString dado pelo
+   * nome, devolvido por um getter, copiado de outro objeto ou herdado por __proto__. Ela lê e muda o que quiser do objeto.
+   */
+  function trazFuncaoDeFora(p) {
+    if (ts.isSpreadAssignment(p)) return copiaFuncao(p.expression)
+    if (!p.name || ts.isObjectBindingPattern(p.name) || ts.isArrayBindingPattern(p.name)) return false
+    if (p.name.text === '__proto__' && ts.isPropertyAssignment(p)) return limpar(p.initializer).kind !== K.NullKeyword
+    return (ts.isGetAccessor(p) || !ts.isFunctionLike(funcaoDaParte(p))) && daFuncaoALinguagem(p)
+  }
+  /** Copiar o objeto leva uma função assim, dele ou de outro que ele copiou. */
+  const copiaFuncao = (no) => conta(par(no, copiaFuncao), () => valoresDe(no).filter((v) => v.no && ts.isObjectLiteralExpression(v.no))
+    .map((v) => v.no.properties.some((p) => (ts.isSpreadAssignment(p) ? copiaFuncao(p.expression) : daFuncaoALinguagem(p))))).includes(true)
+  const daFuncaoALinguagem = (p) => usaOThis(chavesDoNome(p.name), () => {
+    if (ts.isGetAccessor(p)) return retornos(p)
+    return ts.isParameter(p) || ts.isShorthandPropertyAssignment(p) ? valoresDe(p.name) : ts.isFunctionLike(p) ? [valor('no', p)] : p.initializer ? valoresDe(p.initializer) : []
+  })
+  /** Com um destes nomes a linguagem chama a função, e ela usa o `this`. O nome que não se conhece pode ser um deles. */
+  const usaOThis = (chaves, valores) => chaves.some((chave) => chave === undefined || ehChamadaPelaLinguagem(chave)) && valores().some(temThis)
+  const temThis = (v) => ehFuncao(v) && indice.thisDe.has(v.no)
 
   function irAoThis(r, funcao) {
     for (const este of indice.thisDe.get(funcao) ?? []) ir(r, este)
@@ -137,6 +164,9 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
     const lidas = chavesDoAcesso(acesso)
     const escrito = indice.origens.has(acesso)
     if (escrito) usar(r, 'escrita', acesso)
+    if (ts.isTaggedTemplateExpression(usa) && valoresDe(acesso).some(temThis)) usar(r, 'fuga', acesso)
+    // Com `x.then = f`, o `await x` dá o que f entregar.
+    if (escrito && (lidas.includes('then') || usaOThis(lidas, () => daOrigem(indice.origens.get(acesso))))) usar(r, 'fuga', acesso)
     // `x.a ??= b` escreve e lê.
     if (!escrito || (ts.isBinaryExpression(usa) && usa.operatorToken.kind !== K.EqualsToken)) usar(r, 'leitura', acesso)
     // o.__proto__ e globalThis.globalThis levam ao mesmo lugar.
@@ -198,7 +228,7 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
 
   /** O que está numa propriedade do dono segue por onde ela for lida. */
   function guardado(r, dono, chave, lugar) {
-    if (PELA_LINGUAGEM.test(chave)) usar(r, 'fuga', lugar)
+    if (ehDoProtocolo(chave)) usar(r, 'fuga', lugar)
     if (!ehConhecido(dono) && (dono !== GLOBAL || chave === ALGUMA)) return usar(r, 'fuga', lugar)
     // Do que está no __proto__ de um objeto se lê como se fosse dele.
     if (chave === '__proto__') return lugaresDe(r, dono)
@@ -333,7 +363,7 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
     if (nome === 'Reflect.get' && i === 0 && chamada.arguments.length === 2) return usar(r, 'leitura', chamada)
     if (nome === 'Object.assign' && i > 0) return usar(r, 'copia', chamada)
     if (nome === 'Object.assign') {
-      usar(r, 'mistura', chamada)
+      usar(r, chamada.arguments.slice(1).some(copiaFuncao) ? 'fuga' : 'mistura', chamada)
       return ir(r, chamada)
     }
     // O segundo argumento de Array.from e JSON.stringify pode ser uma função, que recebe o que há no primeiro.
@@ -344,8 +374,11 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
       if (CRIA_LISTA.test(nome)) return usar(r, 'derivada', chamada)
     }
     const proximo = chamada.arguments[i + 1]
-    const dizQual = proximo && DIZ_DE_QUE_PRECISA.test(chamada.expression.getText()) && vemDeFora(chamada.expression) && textosDe(proximo).every((texto) => texto !== undefined)
-    return dizQual ? usar(r, 'citado', chamada.arguments[i]) : usar(r, 'fuga', chamada)
+    const dizQual = proximo && DIZ_DE_QUE_PRECISA.test(chamada.expression.getText()) && vemDeFora(chamada.expression) && chavesDe(proximo).every((texto) => texto !== undefined)
+    if (!dizQual) return usar(r, 'fuga', chamada)
+    if (nome === 'Object.defineProperty') ir(r, chamada)
+    if (/^(?:Object|Reflect)\./.test(nome) && chavesDe(proximo).some(ehChamadaPelaLinguagem)) usar(r, 'fuga', chamada)
+    return usar(r, 'citado', chamada.arguments[i])
   }
 
   function parametro(r, funcao, i, chamada) {
@@ -402,10 +435,11 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
 
   // ---- Objetos, classes e funções ----
 
-  /** Outra definição da mesma propriedade, depois desta e no mesmo objeto, fica no lugar dela. O `set` só acompanha o `get`. */
+  /** Outra definição da mesma propriedade, depois desta e no mesmo objeto, fica no lugar dela. */
   function redefinida(parte, chave) {
     const depois = parte.parent.properties.slice(parte.parent.properties.indexOf(parte) + 1)
-    return depois.some((p) => !ts.isSpreadAssignment(p) && !ts.isSetAccessor(p) && !ts.isComputedPropertyName(p.name) && p.name.text === chave)
+    // `__proto__: x` põe o protótipo, e não uma propriedade: nada depois a troca.
+    return chave !== undefined && chave !== '__proto__' && depois.some((p) => defineMesmo(p, chave))
   }
 
   function naPropriedade(r, parte) {
@@ -442,18 +476,25 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
     return ts.isSourceFile(d) || ts.isModuleDeclaration(d) || ts.isEnumDeclaration(d) || ts.isFunctionDeclaration(d) ? variavel(r, d) : usar(r, 'fuga', d)
   }
 
+  /** Em `campo = function () {}`, a função tem um `this` só dela. */
+  const thisDoMembro = (r, m) => new Set([m, ...(ts.isPropertyDeclaration(m) ? [funcaoDaParte(m)] : [])]).forEach((funcao) => irAoThis(r, funcao))
+  /** Os campos e getters da classe, com os parâmetros do construtor que viram campo. */
+  const partesDe = (classe) => [...classe.members.filter((m) => ts.isPropertyDeclaration(m) || ts.isGetAccessor(m)), ...(construtorDe(classe)?.parameters.filter((p) => ts.isParameterPropertyDeclaration(p, p.parent)) ?? [])]
+
   function aClasse(r, classe) {
     if (temDecorador(classe)) usar(r, 'fuga', classe)
     if (ts.isClassExpression(classe)) ir(r, classe)
     variavel(r, classe)
-    for (const c of parentes(classe)) for (const m of c.members) if (ehEstatico(m)) irAoThis(r, m)
+    for (const c of parentes(classe)) for (const m of c.members) if (ehEstatico(m)) thisDoMembro(r, m)
+    if (partesDe(classe).some((m) => ehEstatico(m) && trazFuncaoDeFora(m))) usar(r, 'fuga', classe)
     if (indice.citados.has('constructor')) guardar(r, donoDe(classe, true), 'constructor', classe)
   }
 
   /** Cada expressão que vale um objeto da classe: os `new` e os `this`. */
   function objetosDe(r, classe) {
     for (const c of parentes(classe)) {
-      for (const m of c.members) if (!ehEstatico(m)) irAoThis(r, m)
+      for (const m of c.members) if (!ehEstatico(m)) thisDoMembro(r, m)
+      if (partesDe(c).some((m) => !ehEstatico(m) && trazFuncaoDeFora(m))) usar(r, 'fuga', c)
       for (const { chamada } of usosDaClasse(c)) {
         if (chamada && ts.isNewExpression(chamada)) ir(r, chamada)
         else if (!chamada) usar(r, 'fuga', classe)
@@ -531,10 +572,10 @@ export function criarFluxo({ indice, conta, par, valoresDe, textosDe, propriedad
   const posicaoEm = (lista, i) => (mudancasEm(lista).every((uso) => uso.escrita) ? String(i) : ITEM)
 
   /** Que propriedades uma leitura pode alcançar, e para onde vai o que ela devolve. */
-  const chavesDaLeitura = (no) => (!ehLeituraDireta(no) ? chavesDaParte(parteDe(no)) : ehAcesso(no) ? chavesDoAcesso(no) : textosDe(no.arguments[1]))
+  const chavesDaLeitura = (no) => (!ehLeituraDireta(no) ? chavesDaParte(parteDe(no)) : ehAcesso(no) ? chavesDoAcesso(no) : chavesDe(no.arguments[1]))
   const daLeitura = (r, no) => (ehLeituraDireta(no) ? ir(r, no) : naParte(r, no))
   /** Em spyOn(x, 'nome') ou _.get(x, 'nome.outro'), as propriedades de x que o argumento ao lado diz. */
-  const chavesCitadas = (no) => textosDe(no.parent.arguments[no.parent.arguments.indexOf(no) + 1]).map((texto) => texto?.split('.')[0])
+  const chavesCitadas = (no) => chavesDe(no.parent.arguments[no.parent.arguments.indexOf(no) + 1]).map((texto) => texto?.split('.')[0])
 
   const depoisDaLeitura = (no) => colher((r) => daLeitura(r, no))
   /** Para onde vai o valor que está num nome, ou que a chamada põe no primeiro parâmetro da função. */

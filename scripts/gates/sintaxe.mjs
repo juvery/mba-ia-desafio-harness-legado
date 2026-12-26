@@ -41,6 +41,12 @@ export function temAssercao(no) {
   return false
 }
 
+/** Há um await em volta da expressão. Um objeto com `then` vira outra coisa nele. */
+export function temAwait(no) {
+  for (; limpar(no) !== no; no = no.expression) if (ts.isAwaitExpression(no)) return true
+  return false
+}
+
 /** A declaração só dá um tipo ao que nasce em outro lugar: está num .d.ts ou dentro de um `declare`. */
 export const ehAmbiente = (d) => d.getSourceFile().isDeclarationFile || Boolean(ts.findAncestor(d, (no) => ts.canHaveModifiers(no) && ts.getModifiers(no)?.some((m) => m.kind === K.DeclareKeyword)))
 
@@ -85,6 +91,9 @@ export function ehPadrao(no) {
   if (ts.isPropertyAssignment(pai) || ts.isSpreadAssignment(pai) || ts.isSpreadElement(pai)) return ehPadrao(pai.parent)
   return ts.isArrayLiteralExpression(pai) && ehPadrao(pai)
 }
+
+/** O `b = 1` de `({ a: b = 1 } = x)` ou de `[b = 1] = x`: é o valor padrão da parte, e não outra atribuição. */
+export const ehValorPadrao = (no) => ehAtribuicao(no) && ((ts.isPropertyAssignment(no.parent) && ehPadrao(no.parent.parent)) || (ts.isArrayLiteralExpression(no.parent) && ehPadrao(no.parent)))
 
 /** A função em que o `return` está. */
 export const funcaoDo = (no) => ts.findAncestor(no, ts.isFunctionLike)

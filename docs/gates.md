@@ -40,11 +40,20 @@ Quando o nome do módulo não está escrito ali mesmo, ou quando o `process` pas
 |---|---|
 | Algo proibido chega lá | Acusa a regra que o proíbe: G4 a G9 ou G12 |
 | Tudo o que pode chegar lá é permitido | Passa |
-| Falta saber algum valor, ou o rastro se perde | Acusa a G15, além das regras do que já se conhece |
+| Falta saber algum valor, ou o rastro se perde | Acusa a G15, além das regras do que já se conhece. A linha diz que invariantes daquela pasta estão em jogo |
 
 Ele só segue os usos que conhece: constante, atribuição, objeto, lista, desestruturação, classe, argumento e retorno de função, arquivo do projeto. Qualquer outro, como entregar o `process` a uma biblioteca ou guardá-lo num `Map`, conta como rastro perdido. Assim, a forma em que ninguém pensou tende a virar G15, e não silêncio.
 
-Vale a origem, e não o nome: `{ express: 'zod' }['express']` carrega o Zod e passa, e uma variável local chamada `process` também. Vale a última definição de uma propriedade, e o valor padrão só conta quando pode ser usado.
+Métodos de texto, como `join`, `trim`, `slice` e `replace`, são calculados quando tudo o que entra neles é conhecido: `['open', 'ai'].join('')` é G7.
+
+Vale a origem, e não o nome: `{ express: 'zod' }['express']` carrega o Zod e passa, e uma variável local chamada `process` também. Vale a última definição de uma propriedade.
+
+O valor padrão, em `{ a = x }`, `(a = x) =>`, `a ?? x` ou `a || x`, conta mesmo que hoje ninguém o use, e o mesmo vale para o que `{ ...a, ...b }` pode trocar. Só fica de fora quando o código prova que nunca é usado (`scripts/gates/certeza.mjs`):
+
+| Conta, e é acusado num serviço | Não conta |
+|---|---|
+| `export const ler = (origem = process) => origem.env.PORT`: quem chama pode omitir | A mesma função sem `export`, se cada chamada no arquivo dá um valor |
+| `(this.origem ?? process).env`: um campo pode ser lido antes de existir | `const { origem = process } = fixo`, com `fixo` escrito ali e que ninguém muda |
 
 O knip só acusa arquivo de código. Em `api/src` e `web/src`, css, json e imagem contam como usados quando algum arquivo os importa, quando aparecem em `new URL('./arquivo', import.meta.url)` ou no `index.html`, ou quando um css em uso os cita em `@import` ou `url()`. Arquivo lido por `fs` ou achado por `import.meta.glob` com curinga é acusado, porque o nome dele não aparece no código.
 
@@ -71,16 +80,21 @@ Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `
 
 `vi.spyOn(process, 'exit')` e `once(process, 'SIGTERM')` também passam, porque dizem de que precisam. Em `config/`, onde ler o ambiente é permitido, o `process` pode ir a qualquer lugar.
 
+Também não dá para conferir o que outro código pode trocar sem que se veja: um objeto que recebe pelo nome um `toString` que usa o `this`, e uma classe que estende o que uma função devolve, como em `extends comData(Base)`. Escreva a função no próprio objeto e a classe de cima pelo nome.
+
 Os tipos das bibliotecas não são lidos. O que vem de `useState<Idioma>('pt')` ou de `z.infer` precisa passar por um nome com o tipo escrito: `const atual: Idioma = idioma`.
 
 G4 a G9 e G12 só acusam o que está provado. Quem filtra com `--so` precisa pedir a G15 junto.
 
-Quatro coisas ficam sem conferir:
+Também vira G15 o que passa dos limites da análise: mais de 500 valores possíveis no mesmo lugar, mais de 100 combinações num método de texto, um texto com mais de 10 mil letras ou uma cadeia muito longa de chamadas num objeto que guarda o `process`. E a análise que leva mais de 60 segundos para, com uma linha que diz `não rodou`.
+
+Cinco coisas ficam sem conferir:
 
 - código guardado em texto: `eval`, `new Function`;
 - o que uma biblioteca faz por conta própria: `vi.importActual('openai')`;
 - tipo que mente: um `any` posto num nome de tipo fechado, como `const c: { nome: 'zod' } = JSON.parse(texto)`, ou uma guarda escrita à mão, `(s): s is 'zod' => true`;
-- o objeto global inteiro: `JSON.stringify(globalThis)`.
+- o objeto global inteiro: `JSON.stringify(globalThis)`;
+- método da linguagem trocado, no protótipo ou num objeto só: `lista.join = () => 'openai'`.
 
 Cada regra própria tem um exemplo em `exemplos-de-violacao/`:
 
@@ -107,7 +121,7 @@ bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 
 O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que roda os gates e passa de 3 minutos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
 
-A bateria também gera mais de 1.400 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. Essa parte não tem limite de tempo. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs` ou em `fluxo.mjs`, rode mais programas, com outra semente:
+A bateria também gera mais de 1.500 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. Essa parte não tem limite de tempo. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs`, `certeza.mjs` ou `fluxo.mjs`, rode mais programas, com outra semente:
 
 ```bash
 node scripts/gates/programas.mjs 5000 42

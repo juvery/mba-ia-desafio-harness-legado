@@ -239,7 +239,12 @@ export function verificarArquitetura(raizBruta) {
       const conselho = ambiente === 'process' ? 'process.env só em api/src/config/: receba o valor pronto da configuração' : 'import.meta.env só em web/src/config/: importe o valor de lá'
       for (const linha of leiturasDoAmbiente(fonte, ambiente)) acusar('G5', arquivo, conselho, linha)
     }
-    for (const { detalhe, linha } of duvidas(fonte, ambiente)) acusar('G15', arquivo, detalhe, linha)
+    // Na dúvida, a linha também diz que invariantes daquela pasta podem estar sendo quebradas.
+    const emJogo = {
+      ambiente: ['G5'],
+      modulo: [dentro(arquivo, 'api/src/http') && 'G4', dentro(arquivo, 'api/src/services') && 'G6', !dentro(arquivo, 'api/src/integrations') && 'G7', dentro(arquivo, 'web') && 'G8', semPrisma && 'G12'].filter(Boolean),
+    }
+    for (const { sobre, detalhe, linha } of duvidas(fonte, ambiente)) acusar('G15', arquivo, `${detalhe} (em jogo: ${emJogo[sobre].join(', ')})`, linha)
     if (dentro(arquivo, 'api/src/services')) {
       for (const { texto, linha } of usosDoNamespaceExpress(fonte)) acusar('G6', arquivo, `serviço não conhece HTTP: troque o tipo global "${texto}" por um tipo do domínio`, linha)
     }

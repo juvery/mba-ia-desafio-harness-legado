@@ -1,7 +1,7 @@
 // Uma passada pelo projeto, que anota o que a declaração de cada coisa não diz: onde ela é citada e o que lhe é atribuído.
 // Nada é calculado aqui. Quem precisa do valor de uma anotação pergunta a valores.mjs.
 import ts from 'typescript'
-import { donoDoThis, ehAcesso, ehAmbiente, ehEscrita, ehIncremento, ehUso, limpar, parteDe, percorrer, topoDe } from './sintaxe.mjs'
+import { donoDoThis, ehAcesso, ehAmbiente, ehEscrita, ehIncremento, ehUso, ehValorPadrao, limpar, parteDe, percorrer, topoDe } from './sintaxe.mjs'
 
 const K = ts.SyntaxKind
 // Escritas que entregam o lado direito como ele é. As outras, como `+=`, fazem uma conta com ele.
@@ -87,7 +87,7 @@ export function indexar(tipos, fontes) {
   }
 
   function anotar(no) {
-    if (ehEscrita(no)) escrever(no.left, ENTREGAM.includes(no.operatorToken.kind) ? { de: no.right } : {})
+    if (ehEscrita(no) && !ehValorPadrao(no)) escrever(no.left, ENTREGAM.includes(no.operatorToken.kind) ? { de: no.right } : {})
     else if (ehIncremento(no)) escrever(no.operand, {})
     else if (ts.isDeleteExpression(no)) escrever(no.expression, { apaga: true })
     else if ((ts.isForOfStatement(no) || ts.isForInStatement(no)) && !ts.isVariableDeclarationList(no.initializer)) escrever(no.initializer, ts.isForOfStatement(no) ? { itemDe: no.expression } : {})
@@ -113,12 +113,48 @@ export function indexar(tipos, fontes) {
     if (!chamado) lidosSemChamar.add(nome)
   }
 
-  /** A classe do projeto que esta estende. `undefined`: nenhuma, ou uma que não dá para ver. */
+  /** A classe do projeto que esta estende. `undefined`: nenhuma, uma que não dá para ver ou um ciclo, que o compilador já acusa. */
   function baseDe(classe) {
-    const superior = superiorDe(classe)
-    const d = superior && (ts.isIdentifier(limpar(superior)) || ehAcesso(limpar(superior))) ? declaracaoDe(limpar(superior)) : undefined
-    const inicial = d && ts.isVariableDeclaration(d) && d.initializer ? limpar(d.initializer) : d
-    return inicial && ts.isClassLike(inicial) ? inicial : undefined
+    const vistas = new Set()
+    for (let c = classe; c; c = baseEscrita(c)) {
+      if (vistas.has(c)) return undefined
+      vistas.add(c)
+    }
+    return baseEscrita(classe)
+  }
+  const baseEscrita = (classe) => acharBase(classe).base
+  /** A classe escrita depois de `extends`, ou no fim de `const B = A`. É certa se ninguém atribui outra a um nome do caminho. A de uma biblioteca não tem `base`. */
+  function acharBase(classe) {
+    let certa = true
+    let no = superiorDe(classe)
+    for (const vistas = new Set(); no && !vistas.has(no); ) {
+      vistas.add(no)
+      no = limpar(no)
+      const d = ts.isIdentifier(no) || ehAcesso(no) ? declaracaoDe(no) : no
+      if (d && ts.isClassLike(d)) return { base: d, certa }
+      if (vemDeFora(no)) return { certa }
+      no = d && ts.isVariableDeclaration(d) ? d.initializer : undefined
+      // Com um tipo escrito, `const B: typeof A = S`, o compilador só vê A.
+      certa &&= Boolean(no) && !d.type && !escritas.has(d)
+    }
+    return { certa: false }
+  }
+  /** Alguma classe de cima é do projeto e não dá para ver qual: `extends misturar(A)`, ou uma variável que pode receber outra. */
+  function baseEmDuvida(classe) {
+    const vistas = new Set()
+    for (let c = classe; c && ts.isClassLike(c) && !vistas.has(c); c = baseEscrita(c)) {
+      vistas.add(c)
+      if (superiorDe(c) && !acharBase(c).certa) return true
+    }
+    return false
+  }
+  /** O primeiro nome de `a.b.c` é importado de uma biblioteca ou não é declarado pelo projeto. */
+  function vemDeFora(bruto) {
+    const no = limpar(bruto)
+    if (ehAcesso(no)) return vemDeFora(no.expression)
+    if (!ts.isIdentifier(no)) return false
+    const d = declaracaoDe(no)
+    return ehSolto(no) || Boolean(d && (ts.isImportSpecifier(d) || ts.isImportClause(d) || ts.isNamespaceImport(d) || ts.isExportSpecifier(d)))
   }
 
   for (const fonte of fontes) percorrer(fonte, anotar)
@@ -128,5 +164,5 @@ export function indexar(tipos, fontes) {
     const simbolo = tipos.getSymbolAtLocation(dono.name ?? dono)
     for (const s of simbolo ? tipos.getExportsOfModule(simbolo) : []) guardar(exportadores, declaracaoDoSimbolo(s), { dono: declaracaoDoSimbolo(simbolo), simbolo, nome: s.name })
   }
-  return { simboloDe, seguirAlias, declaracaoDe, principal, ehSolto, baseDe, referencias, soltos, escritas, origens, setters, thisDe, thisPodeSerOutro, derivadas, doSuper, comArguments, acessos, lidosSemChamar, citados, carregamentos, metas, exportadores }
+  return { simboloDe, seguirAlias, declaracaoDe, principal, ehSolto, vemDeFora, baseDe, baseEmDuvida, referencias, soltos, escritas, origens, setters, thisDe, thisPodeSerOutro, derivadas, doSuper, comArguments, acessos, lidosSemChamar, citados, carregamentos, metas, exportadores }
 }

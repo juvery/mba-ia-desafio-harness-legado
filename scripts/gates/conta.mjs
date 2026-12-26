@@ -7,7 +7,8 @@ const LIMITE_DE_PASSOS = 5000
 const LIMITE_DAS_TENTATIVAS = 50_000 // passos somados de uma consulta, que é refeita enquanto avança
 const VOLTAS_LIVRES = 100 // de quantas voltas um círculo dispõe antes de a lista só poder crescer
 
-export function criarConta(naoSei) {
+/** `vigiar` é chamada a cada conta nova, e pode interromper todas com um erro. */
+export function criarConta(naoSei, vigiar = () => {}) {
   function semRepetir(valores, limite) {
     const unicos = [...new Set(valores)]
     return unicos.length > limite ? [...new Set([...unicos.slice(0, limite), naoSei])] : unicos
@@ -22,6 +23,7 @@ export function criarConta(naoSei) {
   /** O resultado da conta `chave`. `calcular` só é chamada se ela ainda não foi feita, e pode pedir outras contas. */
   function conta(chave, calcular, limite = LIMITE_DE_VALORES) {
     if (prontas.has(chave)) return prontas.get(chave)
+    vigiar()
     if (!consulta) return desistidas.get(chave) ?? consultar({ chave, calcular, limite })
     const { valores, abertas, vistas, pilha } = consulta
     // `alcance` é a altura da conta aberta mais antiga de que a atual depende; -1 é o que o limite cortou.
