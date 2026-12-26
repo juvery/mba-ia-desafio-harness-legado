@@ -470,8 +470,7 @@ export function criarFluxo({ indice, conta, par, valoresDe, chavesDe, propriedad
     if (dono === GLOBAL) return OBJETO_GLOBAL.forEach((nome) => (indice.soltos.get(nome) ?? []).forEach((no) => ir(r, no)))
     if (dono.instancia) return objetosDe(r, dono.instancia.valueDeclaration)
     const d = dono.membros.valueDeclaration
-    // O que está numa classe também se lê pelas que a estendem.
-    if (ts.isClassLike(d)) return [d, ...descendentes(d)].forEach((classe) => aClasse(r, classe))
+    if (ts.isClassLike(d)) return aClasseEAsDerivadas(r, d)
     // Num arquivo .js, `module` e `exports` são outra coisa.
     return ts.isSourceFile(d) || ts.isModuleDeclaration(d) || ts.isEnumDeclaration(d) || ts.isFunctionDeclaration(d) ? variavel(r, d) : usar(r, 'fuga', d)
   }
@@ -489,6 +488,9 @@ export function criarFluxo({ indice, conta, par, valoresDe, chavesDe, propriedad
     if (partesDe(classe).some((m) => ehEstatico(m) && trazFuncaoDeFora(m))) usar(r, 'fuga', classe)
     if (indice.citados.has('constructor')) guardar(r, donoDe(classe, true), 'constructor', classe)
   }
+
+  /** O que está numa classe também se lê pelas que a estendem. */
+  const aClasseEAsDerivadas = (r, classe) => [classe, ...descendentes(classe)].forEach((c) => aClasse(r, c))
 
   /** Cada expressão que vale um objeto da classe: os `new` e os `this`. */
   function objetosDe(r, classe) {
@@ -578,11 +580,12 @@ export function criarFluxo({ indice, conta, par, valoresDe, chavesDe, propriedad
   const chavesCitadas = (no) => chavesDe(no.parent.arguments[no.parent.arguments.indexOf(no) + 1]).map((texto) => texto?.split('.')[0])
 
   const depoisDaLeitura = (no) => colher((r) => daLeitura(r, no))
-  /** Para onde vai o valor que está num nome, ou que a chamada põe no primeiro parâmetro da função. */
+  /** Para onde vai o valor que está num nome, a classe com as que a estendem, ou o que a chamada põe no primeiro parâmetro da função. */
   const aPartirDoNome = (d) => colher((r) => variavel(r, d))
+  const aPartirDaClasse = (classe) => colher((r) => aClasseEAsDerivadas(r, classe))
   const aPartirDoArgumento = (funcao, chamada) => colher((r) => parametro(r, funcao, 0, chamada))
 
-  return { passo, usosDaFuncao, usosSemThis, mudancasEm, descendentes, chavesDaLeitura, chavesCitadas, depoisDaLeitura, aPartirDoNome, aPartirDoArgumento }
+  return { passo, usosDaFuncao, usosSemThis, mudancasEm, descendentes, chavesDaEscrita: chavesDoAcesso, chavesDaLeitura, chavesCitadas, depoisDaLeitura, aPartirDoNome, aPartirDaClasse, aPartirDoArgumento }
 }
 
 export const ehPrivado = (d) => Boolean(d.name && ts.isPrivateIdentifier(d.name)) || (ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Private) !== 0

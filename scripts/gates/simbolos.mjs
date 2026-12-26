@@ -31,6 +31,8 @@ const CHAMADAS = { createRequire: 'require', PrismaClient: 'cliente', $extends: 
 // Quem tem um destes na mão carrega o módulo que quiser. Deles só se aceita ler estas propriedades, além das que se seguem.
 const CARREGADORES = ['require', 'module', 'modulos', 'Module', 'createRequire', 'resolve', 'glob']
 const INOFENSIVAS = new Set(['exports', 'id', 'filename', 'path', 'paths', 'loaded', 'builtinModules', 'isBuiltin', 'length', 'name', 'then', 'catch', 'finally', 'call', 'apply', 'bind'])
+// O cliente e o que leva a ele: com qualquer um destes, outro arquivo fala com o banco.
+const DO_PRISMA = ['PrismaClient', 'cliente', 'consulta', '$extends', '$transaction']
 const AMBIENTES = { process: ['process', 'global'], meta: ['meta'] }
 
 const SEM_NOME = 'não dá para saber que módulo isto carrega: escreva o nome no import ou declare o tipo com os nomes possíveis'
@@ -88,27 +90,30 @@ function rastrear({ indice }, { fluxo, valoresDe, textosDe }, fontes) {
   const vistos = new Map()
   const fila = []
   /** Anota que `no` vale algo que se segue, e que ele veio de `de`. */
-  function seguir(no, oque, de) {
-    if (de && de.getSourceFile() !== no.getSourceFile() && (oque === 'cliente' || oque === 'consulta')) entradas.push(no)
+  function seguir(no, oque, de = no) {
+    if (de.getSourceFile() !== no.getSourceFile() && DO_PRISMA.includes(oque)) entradas.push(no)
     if (!vistos.has(oque)) vistos.set(oque, new Set())
     if (vistos.get(oque).has(no)) return
     vistos.get(oque).add(no)
-    fila.push({ no, oque })
+    // O pacote inteiro ainda não é o cliente: a classe só chega a outro arquivo quando sai dele ali.
+    fila.push({ no, oque, de: oque === 'Prisma' ? de : no })
   }
   const continuar = ({ segue, usos }, oque, de) => {
     for (const no of segue) seguir(no, oque, de)
-    for (const uso of usos) usado(uso, oque)
+    for (const uso of usos) usado(uso, oque, de)
   }
 
-  function usado(uso, oque) {
+  function usado(uso, oque, de) {
     const [[nome, no]] = Object.entries(uso)
     if (nome === 'chamada') return chamado(no, oque)
-    if (nome === 'leitura' || nome === 'escrita') return fluxo.chavesDaLeitura(no).forEach((chave) => achado(no, daPropriedade(oque, chave), oque, fluxo.depoisDaLeitura))
+    if (nome === 'leitura') return fluxo.chavesDaLeitura(no).forEach((chave) => achado(no, daPropriedade(oque, chave), oque, fluxo.depoisDaLeitura, de))
+    // Em `[a, process.env] = x` o nó também é uma posição da lista, mas o que conta é a propriedade em que se escreve.
+    if (nome === 'escrita') return fluxo.chavesDaEscrita(no).forEach((chave) => achado(no, daPropriedade(oque, chave), oque))
     // spyOn(process, 'exit') só chega ao exit.
     if (nome === 'citado') return fluxo.chavesCitadas(no).some((chave) => daPropriedade(oque, chave)) ? perdidos.push({ no, oque }) : undefined
     if (nome === 'copia' && PROPRIEDADES[oque]?.env) return leituras.push({ no, oque })
     // class Cliente extends PrismaClient {}
-    if (oque === 'PrismaClient' && ts.isExpressionWithTypeArguments(no)) return continuar(fluxo.aPartirDoNome(ts.findAncestor(no, ts.isClassLike)), oque)
+    if (oque === 'PrismaClient' && ts.isExpressionWithTypeArguments(no)) return continuar(fluxo.aPartirDaClasse(ts.findAncestor(no, ts.isClassLike)), oque, de)
     // Imprimir o require ou o module não carrega nada.
     return nome === 'fuga' || nome === 'entregue' || nome === 'derivada' || (nome === 'lido' && !CARREGADORES.includes(oque)) ? perdidos.push({ no, oque }) : undefined
   }
@@ -119,12 +124,13 @@ function rastrear({ indice }, { fluxo, valoresDe, textosDe }, fontes) {
     if (Object.hasOwn(tabela, chave) || tabela['*']) return tabela[chave] ?? tabela['*']
     return chave === undefined || (CARREGADORES.includes(oque) && !INOFENSIVAS.has(chave)) ? 'perdido' : undefined
   }
-  function achado(no, oQueHa, oque, depois) {
+  /** Sem `depois`, o que há ali não segue adiante: quem escreve numa propriedade não leva o que havia nela. */
+  function achado(no, oQueHa, oque, depois, de = no) {
     // typeof globalThis[nome] só pergunta se existe.
     if (oQueHa === 'perdido' && ehAcesso(no) && naoLeva(no)) return
     if (oQueHa === 'env') leituras.push({ no, oque })
     else if (oQueHa === 'perdido') perdidos.push({ no, oque })
-    else if (oQueHa) continuar(depois(no), oQueHa, no)
+    else if (oQueHa && depois) continuar(depois(no), oQueHa, de)
   }
 
   function chamado(no, oque) {
@@ -179,7 +185,7 @@ function rastrear({ indice }, { fluxo, valoresDe, textosDe }, fontes) {
   for (const no of indice.metas) seguir(no, 'meta')
   for (const chamada of indice.carregamentos) if (chamada.arguments.length > 0) carregado(chamada)
 
-  for (const { no, oque } of fila) continuar(fluxo.passo(no), oque, no)
+  for (const { no, oque, de } of fila) continuar(fluxo.passo(no), oque, de)
   return { destinos, recursos, cargas, leituras, perdidos, entradas }
 }
 

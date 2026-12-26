@@ -14,7 +14,7 @@ Um arquivo pode estar em mais de um projeto do TypeScript. O mesmo erro, com pos
 | Regra | O que barra | Ferramenta |
 |---|---|---|
 | G1 | Erro de tipo em `api/` e `web/` | `tsc`, um projeto por pacote e o `api/tsconfig.vitest.json` para as configurações do Vitest |
-| G2 | Erro ou aviso de lint em `api/`, `web/` e `scripts/`, com variável, parâmetro ou import sem uso e `any` explícito | ESLint, em `eslint.config.mjs` |
+| G2 | Erro ou aviso de lint em `api/`, `web/` e `scripts/`, com variável, parâmetro ou import sem uso, `any` explícito e método trocado no protótipo da linguagem | ESLint, em `eslint.config.mjs` |
 | G3 | Teste unitário da API falhando ou pulado | Vitest, com o relator `scripts/gates/relator-vitest.mjs` |
 | G4 | `api/src/http/` importando Prisma ou repositório | Verificador próprio |
 | G5 | `process.env` ou `import.meta.env` fora da pasta `config` | Verificador próprio |
@@ -24,7 +24,7 @@ Um arquivo pode estar em mais de um projeto do TypeScript. O mesmo erro, com pos
 | G9 | Import circular | Verificador próprio |
 | G10 | Arquivo, export ou dependência sem uso, inclusive export em arquivo de teste | knip, em `api/knip.json` e `web/knip.json`, e verificador próprio para css, json e imagem |
 | G11 | Endereço fixo no código ou no `docker-compose.yml` | Verificador próprio |
-| G12 | Prisma fora de `api/src/repositories/`, inclusive o cliente pronto que outro repositório reexporte ou devolva | Verificador próprio |
+| G12 | Prisma fora de `api/src/repositories/`, inclusive o cliente pronto, ou a classe dele, que outro repositório reexporte, estenda ou devolva | Verificador próprio |
 | G13 | Supressão de gate e teste desligado | Verificador próprio |
 | G14 | Documentação que cita o que não existe | Verificador próprio |
 | G15 | Import ou leitura de ambiente que o verificador não consegue conferir | Verificador próprio |
@@ -42,7 +42,7 @@ Quando o nome do módulo não está escrito ali mesmo, ou quando o `process` pas
 | Tudo o que pode chegar lá é permitido | Passa |
 | Falta saber algum valor, ou o rastro se perde | Acusa a G15, além das regras do que já se conhece. A linha diz que invariantes daquela pasta estão em jogo |
 
-Ele só segue os usos que conhece: constante, atribuição, objeto, lista, desestruturação, classe, argumento e retorno de função, arquivo do projeto. Qualquer outro, como entregar o `process` a uma biblioteca ou guardá-lo num `Map`, conta como rastro perdido. Assim, a forma em que ninguém pensou tende a virar G15, e não silêncio.
+Ele só segue os usos que conhece: constante, atribuição, objeto, lista, desestruturação, classe, argumento e retorno de função, arquivo do projeto. Qualquer outro, como entregar o `process` a uma biblioteca ou guardá-lo num `Map`, conta como rastro perdido. Assim, a forma em que ninguém pensou tende a virar G15, e não silêncio. A exceção é o Prisma: um repositório pode guardar o cliente ou entregá-lo a uma biblioteca sem erro nenhum, e por isso o rastro perdido dele não acusa nada.
 
 Métodos de texto, como `join`, `trim`, `slice` e `replace`, são calculados quando tudo o que entra neles é conhecido: `['open', 'ai'].join('')` é G7.
 
@@ -63,7 +63,7 @@ Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `
 
 **G11, sem endereço fixo.** O Balcão tinha `localhost:4000` em três arquivos do front, `localhost:5173` no CORS e `/tmp/balcao/uploads` como valor padrão. Com duas cópias no ar, o front da segunda falava com a API da primeira, sem erro nenhum. A regra vale também para `config/`: um valor padrão ali esconde a variável que faltou.
 
-**G12, Prisma só no repositório.** A G4 protege a camada HTTP, mas o worker criava um cliente próprio e gravava direto no banco. A consulta da triagem ficava fora dos repositórios e sem teste. Importar o cliente pronto de `api/src/repositories/prisma.ts` dá no mesmo e também é barrado, como o repositório que entrega a outro arquivo o cliente, uma tabela dele ou a transação.
+**G12, Prisma só no repositório.** A G4 protege a camada HTTP, mas o worker criava um cliente próprio e gravava direto no banco. A consulta da triagem ficava fora dos repositórios e sem teste. Importar o cliente pronto de `api/src/repositories/prisma.ts` dá no mesmo e também é barrado, como o repositório que entrega a outro arquivo o cliente, uma tabela dele, a transação ou a classe `PrismaClient`, mesmo por uma classe que a estenda: com ela, o outro arquivo cria o próprio cliente. O verificador não separa as chamadas de uma função: se o repositório passa o cliente ou a classe por uma função genérica, quem usa essa mesma função também é acusado. Dê ao repositório uma função só dele.
 
 **G13, nada escondido.** O `CLAUDE.md` antigo mandava usar `any` "para não travar a entrega". Barrado o `any`, o próximo atalho é o comentário de supressão, o teste desligado (`it.skip` ou `{ skip: true }`) ou a tag que faz o knip ignorar o export.
 
@@ -84,17 +84,18 @@ Também não dá para conferir o que outro código pode trocar sem que se veja: 
 
 Os tipos das bibliotecas não são lidos. O que vem de `useState<Idioma>('pt')` ou de `z.infer` precisa passar por um nome com o tipo escrito: `const atual: Idioma = idioma`.
 
-G4 a G9 e G12 só acusam o que está provado. Quem filtra com `--so` precisa pedir a G15 junto.
+G4 a G9 e G12 não acusam dúvida: quem acusa é a G15. Quem filtra com `--so` precisa pedir a G15 junto.
 
 Também vira G15 o que passa dos limites da análise: mais de 500 valores possíveis no mesmo lugar, mais de 100 combinações num método de texto, um texto com mais de 10 mil letras ou uma cadeia muito longa de chamadas num objeto que guarda o `process`. E a análise que leva mais de 60 segundos para, com uma linha que diz `não rodou`.
 
-Cinco coisas ficam sem conferir:
+Seis coisas ficam sem conferir:
 
 - código guardado em texto: `eval`, `new Function`;
 - o que uma biblioteca faz por conta própria: `vi.importActual('openai')`;
 - tipo que mente: um `any` posto num nome de tipo fechado, como `const c: { nome: 'zod' } = JSON.parse(texto)`, ou uma guarda escrita à mão, `(s): s is 'zod' => true`;
 - o objeto global inteiro: `JSON.stringify(globalThis)`;
-- método da linguagem trocado, no protótipo ou num objeto só: `lista.join = () => 'openai'`.
+- método da linguagem trocado por um caminho indireto: `Object.assign(Array.prototype, …)`, `Object.getPrototypeOf([]).join = …`, `globalThis.String = …`, `Object.freeze = …`, ou um `join` que lê o `this`, posto numa lista que guarda o `process` e vira texto em `String(lista)`. A troca direta no protótipo, `Array.prototype.join = …`, é G2, e a de uma lista só, `lista.join = () => 'openai'`, é seguida como qualquer valor;
+- o cliente do Prisma, ou a classe dele, que o repositório entrega por um caminho que o verificador não segue, como um `Map`, um `Proxy`, um `AsyncLocalStorage`, um `Reflect.construct`, uma biblioteca ou `export * from '@prisma/client'`.
 
 Cada regra própria tem um exemplo em `exemplos-de-violacao/`:
 

@@ -11,6 +11,8 @@ export default defineConfig([
     extends: [js.configs.recommended, tseslint.configs.recommended],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
+      // O verificador de arquitetura calcula join, trim e outros métodos: trocá-los faria a conta dele mentir.
+      'no-extend-native': 'error',
       // O prefixo _ vale só para parâmetro que a assinatura obriga a existir (ex.: o `next` do Express).
       '@typescript-eslint/no-unused-vars': ['error', { args: 'all', argsIgnorePattern: '^_', caughtErrors: 'all' }],
     },
