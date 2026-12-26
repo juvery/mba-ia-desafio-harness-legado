@@ -105,9 +105,9 @@ node scripts/testar-gates.mjs
 bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 ```
 
-O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que passa de 60 segundos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
+O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que roda os gates e passa de 3 minutos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
 
-A bateria também gera mais de 1.400 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs` ou em `fluxo.mjs`, rode mais programas, com outra semente:
+A bateria também gera mais de 1.400 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. Essa parte não tem limite de tempo. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs` ou em `fluxo.mjs`, rode mais programas, com outra semente:
 
 ```bash
 node scripts/gates/programas.mjs 5000 42

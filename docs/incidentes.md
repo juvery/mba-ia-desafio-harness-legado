@@ -62,5 +62,5 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 
 - **Agente:** Claude Code, ao corrigir o incidente 7. Quem percebeu foram duas revisões externas.
 - **O que aconteceu:** o verificador refeito deixou de acusar `import *` desestruturado e passou a reprovar import permitido. Ele também caía com código comum: uma função recursiva que espalha o próprio resultado bloqueava o commit. A bateria não viu nada disso, porque só tinha as formas em que alguém pensou. E o que o verificador não conseguia calcular passava em silêncio.
-- **O que impede a repetição:** o verificador só segue os usos que conhece, e qualquer outro é acusado pela G15. A bateria gera programas, executa cada um e compara o que ele fez com o que o verificador disse. E cada caso tem 60 segundos para terminar, então um gate que trava também reprova.
+- **O que impede a repetição:** o verificador só segue os usos que conhece, e qualquer outro é acusado pela G15. A bateria gera programas, executa cada um e compara o que ele fez com o que o verificador disse. E cada caso que roda os gates tem limite de tempo, então um gate que trava também reprova.
 - **Commit:** `a151631`

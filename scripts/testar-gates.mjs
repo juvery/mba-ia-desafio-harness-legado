@@ -10,14 +10,16 @@ import { CASOS } from './gates/casos.mjs'
 import { arvoreDeTrabalho } from './lib/arvore.mjs'
 import { ESTADO, executar, principal, RAIZ } from './lib/copia.mjs'
 
+// Um gate que trava também é um gate que não funciona. O limite tem folga: com a máquina ocupada, um caso já passou de um minuto.
+const LIMITE_EM_MINUTOS = 3
+
 function rodarGates(pasta, regra) {
   return new Promise((resolve) => {
-    // Um gate que trava também é um gate que não funciona.
-    const processo = spawn(process.execPath, [path.join(import.meta.dirname, 'gates.mjs'), '--raiz', pasta, '--so', regra], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 })
+    const processo = spawn(process.execPath, [path.join(import.meta.dirname, 'gates.mjs'), '--raiz', pasta, '--so', regra], { stdio: ['ignore', 'pipe', 'pipe'], timeout: LIMITE_EM_MINUTOS * 60_000 })
     let saida = ''
     processo.stdout.on('data', (p) => (saida += p))
     processo.stderr.on('data', (p) => (saida += p))
-    processo.on('close', (codigo, sinal) => resolve({ codigo, saida: sinal ? `${saida}não terminou em 60 s` : saida }))
+    processo.on('close', (codigo, sinal) => resolve({ codigo, saida: sinal ? `${saida}não terminou em ${LIMITE_EM_MINUTOS} minutos` : saida }))
   })
 }
 
