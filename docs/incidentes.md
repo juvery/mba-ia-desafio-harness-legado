@@ -64,3 +64,10 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** o verificador refeito deixou de acusar `import *` desestruturado e passou a reprovar import permitido. Ele também caía com código comum: uma função recursiva que espalha o próprio resultado bloqueava o commit. A bateria não viu nada disso, porque só tinha as formas em que alguém pensou. E o que o verificador não conseguia calcular passava em silêncio.
 - **O que impede a repetição:** o verificador só segue os usos que conhece, e qualquer outro é acusado pela G15. A bateria gera programas, executa cada um e compara o que ele fez com o que o verificador disse. E cada caso que roda os gates tem limite de tempo, então um gate que trava também reprova.
 - **Commit:** `a151631`
+
+## 10. O valor padrão que "não era usado", e era
+
+- **Agente:** Claude Code, ao refazer o verificador no incidente 9. Quem percebeu foram duas revisões externas.
+- **O que aconteceu:** para não reprovar código permitido, o verificador passou a ignorar o valor padrão que parecia sobrar. Mas ele não sabia quando o valor de verdade podia faltar: `import(mapa[chave] ?? 'openai')` passava em silêncio, e a versão anterior barrava. O conserto sugerido listava as formas de faltar, e provas novas acharam formas fora da lista.
+- **O que impede a repetição:** a regra foi invertida. O valor padrão conta sempre, e só fica de fora com a prova, em `scripts/gates/certeza.mjs`, de que nunca é usado. O que falta na prova faz acusar a mais, e não a menos. As formas que os ataques acharam entraram em `scripts/gates/casos.mjs` e em `scripts/gates/programas.mjs`.
+- **Commit:** `0483d98`
