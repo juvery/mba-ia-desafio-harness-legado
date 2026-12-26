@@ -71,3 +71,10 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** para não reprovar código permitido, o verificador passou a ignorar o valor padrão que parecia sobrar. Mas ele não sabia quando o valor de verdade podia faltar: `import(mapa[chave] ?? 'openai')` passava em silêncio, e a versão anterior barrava. O conserto sugerido listava as formas de faltar, e provas novas acharam formas fora da lista.
 - **O que impede a repetição:** a regra foi invertida. O valor padrão conta sempre, e só fica de fora com a prova, em `scripts/gates/certeza.mjs`, de que nunca é usado. O que falta na prova faz acusar a mais, e não a menos. As formas que os ataques acharam entraram em `scripts/gates/casos.mjs` e em `scripts/gates/programas.mjs`.
 - **Commit:** `0483d98`
+
+## 11. O verificador lia a escrita como se fosse leitura
+
+- **Agente:** Claude Code, ao refazer o verificador no incidente 9 e ao escrever a G12. Quem percebeu foi uma revisão externa.
+- **O que aconteceu:** em `[a, process.env] = [1, {}]`, o verificador olhava a posição na lista, e não a propriedade escrita, e a troca do ambiente passava em silêncio. A G12 só via o cliente do Prisma já criado: um repositório podia repassar a classe, e o worker criava o próprio cliente. E a documentação dava como limite um exemplo que o verificador acusa, porque a frase foi escrita sem rodar o exemplo.
+- **O que impede a repetição:** escrever dentro de uma lista, de um objeto ou de um laço dá o mesmo resultado que escrever direto, e a classe do Prisma conta como o cliente. Trocar um método no protótipo da linguagem virou erro de lint. A bateria ganhou 16 casos, 14 deles com formas que passavam, e cada frase nova de `docs/gates.md` teve o exemplo executado.
+- **Commit:** `25825b9`
