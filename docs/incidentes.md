@@ -85,3 +85,10 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** a G10 repetia a resposta do knip, e ele dá como usada a dependência que é par opcional de outra. O `openai` aceita o `ws`, então declarar o `ws` na API sem usar passava em silêncio. O mesmo valia para o `sass` sem nenhum arquivo `.scss` e para o próprio `knip`. O incidente 2 já tinha mostrado duas listas que o knip não cobra, e ninguém procurou o resto.
 - **O que impede a repetição:** a G10 roda o knip por `scripts/gates/knip.mjs`, que desliga essas tolerâncias. A bateria ganhou nove casos, cinco deles com dependências que passavam, e `docs/gates.md` diz o que continua sem cobrança.
 - **Commit:** `237b9a0`
+
+## 13. O que a ferramenta não olha: o merge sem hook e o arquivo aceito pelo nome
+
+- **Agente:** Claude Code, na primeira versão do hook e da G10. Quem percebeu foi uma revisão externa.
+- **O que aconteceu:** o Git não chama o `pre-commit` no commit de um merge sem conflito, e a documentação dizia "a cada commit". Dois ramos que passavam sozinhos podiam gravar juntos um erro de tipo. E o knip dava como entrada qualquer arquivo com certos nomes, como `*.bench.ts` ou `__mocks__/`, que o projeto não roda. A revisão achou cinco nomes. Ao procurar a causa, apareceram mais dois, `*.benchmark.ts` e `server.js`.
+- **O que impede a repetição:** `.githooks/pre-merge-commit` roda as mesmas regras, e `docs/gates.md` diz depois de que comandos do Git é preciso rodar os gates à mão. A G14 aceita, num merge, o commit que chega pelo outro lado: sem isso, o hook novo barrava um merge correto, e foi outra revisão que viu. `scripts/gates/knip.mjs` desliga as entradas que valem só pelo nome. A bateria ganhou oito casos, e um deles faz merges de verdade num clone descartável.
+- **Commit:** `1fba130`
