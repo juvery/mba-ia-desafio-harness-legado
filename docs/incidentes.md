@@ -78,3 +78,10 @@ Erros reais de agentes neste repositório e a mudança no harness que impede a r
 - **O que aconteceu:** em `[a, process.env] = [1, {}]`, o verificador olhava a posição na lista, e não a propriedade escrita, e a troca do ambiente passava em silêncio. A G12 só via o cliente do Prisma já criado: um repositório podia repassar a classe, e o worker criava o próprio cliente. E a documentação dava como limite um exemplo que o verificador acusa, porque a frase foi escrita sem rodar o exemplo.
 - **O que impede a repetição:** escrever dentro de uma lista, de um objeto ou de um laço dá o mesmo resultado que escrever direto, e a classe do Prisma conta como o cliente. Trocar um método no protótipo da linguagem virou erro de lint. A bateria ganhou 16 casos, 14 deles com formas que passavam, e cada frase nova de `docs/gates.md` teve o exemplo executado.
 - **Commit:** `25825b9`
+
+## 12. A dependência sem uso que o knip perdoava
+
+- **Agente:** Claude Code, na primeira versão da G10. Quem percebeu foi uma revisão externa.
+- **O que aconteceu:** a G10 repetia a resposta do knip, e ele dá como usada a dependência que é par opcional de outra. O `openai` aceita o `ws`, então declarar o `ws` na API sem usar passava em silêncio. O mesmo valia para o `sass` sem nenhum arquivo `.scss` e para o próprio `knip`. O incidente 2 já tinha mostrado duas listas que o knip não cobra, e ninguém procurou o resto.
+- **O que impede a repetição:** a G10 roda o knip por `scripts/gates/knip.mjs`, que desliga essas tolerâncias. A bateria ganhou nove casos, cinco deles com dependências que passavam, e `docs/gates.md` diz o que continua sem cobrança.
+- **Commit:** `237b9a0`
