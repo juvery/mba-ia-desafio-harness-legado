@@ -22,7 +22,7 @@ Um arquivo pode estar em mais de um projeto do TypeScript. O mesmo erro, com pos
 | G7 | `openai` fora de `api/src/integrations/` | Verificador próprio |
 | G8 | `web/` importando arquivo de `api/` | Verificador próprio |
 | G9 | Import circular | Verificador próprio |
-| G10 | Arquivo, export ou dependência sem uso, inclusive export em arquivo de teste | knip, em `api/knip.json` e `web/knip.json`, e verificador próprio para css, json e imagem |
+| G10 | Arquivo, export ou dependência sem uso, inclusive export em arquivo de teste | knip, por `scripts/gates/knip.mjs`, com `api/knip.json` e `web/knip.json`, e verificador próprio para css, json e imagem |
 | G11 | Endereço fixo no código ou no `docker-compose.yml` | Verificador próprio |
 | G12 | Prisma fora de `api/src/repositories/`, inclusive o cliente pronto, ou a classe dele, que outro repositório reexporte, estenda ou devolva | Verificador próprio |
 | G13 | Supressão de gate e teste desligado | Verificador próprio |
@@ -56,6 +56,10 @@ O valor padrão, em `{ a = x }`, `(a = x) =>`, `a ?? x` ou `a || x`, conta mesmo
 | `(this.origem ?? process).env`: um campo pode ser lido antes de existir | `const { origem = process } = fixo`, com `fixo` escrito ali e que ninguém muda |
 
 O knip só acusa arquivo de código. Em `api/src` e `web/src`, css, json e imagem contam como usados quando algum arquivo os importa, quando aparecem em `new URL('./arquivo', import.meta.url)` ou no `index.html`, ou quando um css em uso os cita em `@import` ou `url()`. Arquivo lido por `fs` ou achado por `import.meta.glob` com curinga é acusado, porque o nome dele não aparece no código.
+
+Sozinho, o knip dá como usada a dependência que é par opcional de outra (o `openai` aceita o `ws`), o compilador de css que só está declarado (`sass`) e ele mesmo. `scripts/gates/knip.mjs` desliga essas três tolerâncias. Continuam sem cobrança o par obrigatório, como o `vite` na API, o `@types/node`, que vale sem import, e quatro ferramentas que o plugin de cada uma já dá como usadas: `git-hooks`, `hardhat`, `pre-commit` e `@fastify/pre-commit`.
+
+Uma ferramenta pode carregar uma dependência que nenhum import cita, como o `terser` em `build: { minify: 'terser' }`. Ela é acusada: ponha o nome em `ignoreDependencies`, no `knip.json` do pacote, e o motivo aqui.
 
 Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `web/dist/`. Uma pasta `dist` dentro de `src` é código como outro qualquer.
 

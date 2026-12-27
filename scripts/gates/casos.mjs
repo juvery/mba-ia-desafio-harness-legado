@@ -336,6 +336,16 @@ export const CASOS = [
   { regra: 'G10', nome: 'dependência opcional', dependencia: ['api', 'optionalDependencies', 'left-pad'], cita: 'api/package.json left-pad' },
   { regra: 'G10', nome: 'dependência par', dependencia: ['api', 'peerDependencies', 'left-pad'], cita: 'api/package.json left-pad' },
   { regra: 'G10', nome: 'pacote de tipos sem uso', dependencia: ['api', 'devDependencies', '@types/lodash'], cita: 'api/package.json @types/lodash' },
+  // Nomes que o knip sozinho dá como usados (scripts/gates/knip.mjs), sem uso e em uso.
+  { regra: 'G10', nome: 'par opcional de outra dependência, na API', dependencia: ['api', 'dependencies', 'ws'], cita: 'api/package.json ws' },
+  { regra: 'G10', nome: 'par opcional de outra dependência, no front', dependencia: ['web', 'devDependencies', 'terser'], cita: 'web/package.json terser' },
+  { regra: 'G10', nome: 'tipos de um par opcional', dependencia: ['api', 'devDependencies', '@types/ws'], cita: 'api/package.json @types/ws' },
+  { regra: 'G10', nome: 'compilador de css sem arquivo para compilar', dependencia: ['web', 'devDependencies', 'sass'], cita: 'web/package.json sass' },
+  { regra: 'G10', nome: 'o próprio knip num pacote', dependencia: ['web', 'devDependencies', 'knip'], cita: 'web/package.json knip' },
+  { regra: 'G10', nome: 'par opcional importado', passa: true, dependencia: ['api', 'devDependencies', 'ws'], arquivos: { [teste]: testeCom("import WebSocket from 'ws'\nvoid WebSocket\n") } },
+  { regra: 'G10', nome: 'par opcional citado para o Vitest', passa: true, dependencia: ['api', 'devDependencies', 'jsdom'], arquivos: { [teste]: `// @vitest-environment jsdom\n${testeCom('')}` } },
+  { regra: 'G10', nome: 'par obrigatório de outra dependência', passa: true, dependencia: ['api', 'devDependencies', 'vite'] },
+  { regra: 'G10', nome: 'compilador de css com arquivo em uso', passa: true, dependencia: ['web', 'devDependencies', 'sass'], arquivos: { 'web/src/caso.scss': 'a { b { color: red } }\n' }, acrescenta: { 'web/src/main.tsx': "\nimport './caso.scss'\n" } },
 
   {
     regra: 'G10',

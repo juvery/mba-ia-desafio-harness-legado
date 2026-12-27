@@ -92,7 +92,7 @@ const DO_KNIP = {
 async function semUso() {
   const { pacotesImportados, recursosSemUso } = await import('./gates/arquitetura.mjs')
   const porPacote = PACOTES.map(async (pacote) => {
-    const { codigo, saida, erro } = await rodar(pacote, 'node_modules/knip/bin/knip.js', ['--reporter', 'json', '--no-progress', '--include', 'files,exports,types,nsExports,nsTypes,dependencies'])
+    const { codigo, saida, erro } = await rodar(pacote, 'scripts/gates/knip.mjs', ['--reporter', 'json', '--no-progress', '--include', 'files,exports,types,nsExports,nsTypes,dependencies'])
     let relatorio
     try {
       relatorio = JSON.parse(saida)
