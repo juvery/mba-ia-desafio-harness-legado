@@ -40,6 +40,16 @@ export function copiarArquivos(destino) {
   }
 }
 
+/** Um clone com o histórico e, ainda sem commit, o que está na árvore de trabalho: nele dá para testar o hook. */
+export function cloneDeTrabalho() {
+  const pasta = novaPasta()
+  git('clone', '--quiet', '--shared', RAIZ, pasta)
+  copiarArquivos(pasta)
+  for (const apagado of git('ls-files', '-z', '--deleted').split('\0')) if (apagado) fs.rmSync(path.join(pasta, apagado), { force: true })
+  ligarDependencias(pasta)
+  return pasta
+}
+
 /** A árvore de trabalho, com as dependências desta cópia. */
 export function arvoreDeTrabalho() {
   const pasta = novaPasta()

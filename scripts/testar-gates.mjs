@@ -44,7 +44,7 @@ function ignoradosCertos(ignorados) {
 async function testar(caso) {
   if (caso.ignorados) return ignoradosCertos(caso.ignorados)
   if (caso.confere) {
-    const problemas = await caso.confere()
+    const problemas = await caso.confere(LIMITE_EM_MINUTOS * 60_000)
     return { certo: problemas.length === 0, saida: problemas.join('\n') }
   }
   const pasta = arvoreDeTrabalho()

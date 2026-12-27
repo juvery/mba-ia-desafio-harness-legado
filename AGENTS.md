@@ -42,7 +42,7 @@ Rode na raiz, em Linux, macOS ou WSL.
 
 ## Antes de terminar
 
-1. `node scripts/gates.mjs` sem violação. Corrija a causa: comentário de supressão também reprova (G13).
+1. `node scripts/gates.mjs` sem violação, também depois de `cherry-pick` e `rebase`, em que o hook pode não rodar. Corrija a causa: comentário de supressão também reprova (G13).
 2. Mexeu na API: rode a caixa-preta. Rota, corpo, status e código de erro não mudam sem pedido.
 3. Errou, e o harness não pegou: registre em `docs/incidentes.md` e mude o harness no mesmo trabalho.
 

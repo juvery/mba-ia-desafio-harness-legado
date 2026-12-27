@@ -61,6 +61,12 @@ Sozinho, o knip dá como usada a dependência que é par opcional de outra (o `o
 
 Uma ferramenta pode carregar uma dependência que nenhum import cita, como o `terser` em `build: { minify: 'terser' }`. Ela é acusada: ponha o nome em `ignoreDependencies`, no `knip.json` do pacote, e o motivo aqui.
 
+O `prisma` está em `ignoreDependencies`, no `api/knip.json`, porque quem sempre o usa é a subida, em `scripts/subir.mjs`, fora do pacote.
+
+O knip também dá como entrada alguns arquivos só pelo nome, mesmo que ninguém os rode: `*.bench.ts`, `*.benchmark.ts`, `*.test-d.ts`, `*.spec-d.ts`, os de `__mocks__/`, o `src/vite-env.d.ts` e o `server.js` do pacote. O mesmo script desliga isso. É entrada o que o `knip.json` lista, o que um script npm roda, o que a configuração do Vitest cita, como em `setupFiles` ou num `include` próprio, e o arquivo de configuração de uma ferramenta do pacote, como `prisma.config.ts`.
+
+O Vitest carrega um arquivo de `__mocks__/` sem que nenhum import o cite, e a G10 o acusa. O mesmo vale para o que ele roda pelo padrão, sem `include`: os `*.bench.ts` do `vitest bench` e os `*.test-d.ts` com o `typecheck` ligado. Se adotar um desses nomes, ponha o padrão em `"vitest": { "entry": [...] }`, no `api/knip.json`. O `.d.ts` que só tem declarações passa com qualquer nome, porque vale sem import.
+
 Só ficam fora da análise `node_modules` e a saída dos builds, `api/dist/` e `web/dist/`. Uma pasta `dist` dentro de `src` é código como outro qualquer.
 
 ## As regras próprias
@@ -111,9 +117,13 @@ git apply -R exemplos-de-violacao/G11-endereco-fixo.patch
 
 ## O hook
 
-`.githooks/pre-commit` roda, a cada commit, todas as regras menos G3 (testes) e G10 (código sem uso). As duas ficam para o comando completo, para permitir um commit parcial. A subida ativa o hook com `git config core.hooksPath .githooks`.
+`.githooks/pre-commit` roda, a cada `git commit`, todas as regras menos G3 (testes) e G10 (código sem uso). As duas ficam para o comando completo, para permitir um commit parcial. A subida ativa os hooks com `git config core.hooksPath .githooks`.
 
 Ele confere o conteúdo do índice, não o da pasta: erro que entrou com `git add` e foi corrigido só no disco continua barrado.
+
+No commit de um merge sem conflito, o Git não chama o `pre-commit`, e sim o `.githooks/pre-merge-commit`, que roda as mesmas regras. Dois ramos que passam sozinhos podem quebrar juntos. Se o merge for barrado, corrija, rode `git add` e `git commit`, ou desista com `git merge --abort`. Num merge, a G14 aceita também o commit de incidente que chega pelo ramo que está entrando.
+
+`git cherry-pick`, `git revert`, `git rebase` e `git am` podem gravar commits sem chamar nenhum dos dois. Depois deles, rode `node scripts/gates.mjs`.
 
 ## Testar os próprios gates
 
@@ -124,7 +134,7 @@ node scripts/testar-gates.mjs
 bash kit-gates/verificar.sh . "node scripts/gates.mjs"
 ```
 
-O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que roda os gates e passa de 3 minutos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
+O primeiro planta as violações de `scripts/gates/casos.mjs` numa árvore à parte, sem tocar na sua pasta, e testa o hook do merge num clone descartável. O segundo é o kit do repositório base e exige `git status` limpo. Um caso que roda os gates e passa de 3 minutos conta como erro. Achou uma violação que passa? Acrescente o caso antes de corrigir a regra.
 
 A bateria também gera mais de 1.500 programas que levam um nome, o `process` ou o `require` por caminhos indiretos, executa cada um e compara o que ele fez com o que o verificador disse. Essa parte não tem limite de tempo. As formas estão em `scripts/gates/programas.mjs`: acrescente ali a que descobrir. Depois de mexer em `valores.mjs`, `certeza.mjs` ou `fluxo.mjs`, rode mais programas, com outra semente:
 

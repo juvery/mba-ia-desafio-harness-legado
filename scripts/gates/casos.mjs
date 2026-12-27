@@ -2,8 +2,11 @@
 // `cita` é o que precisa estar na linha da regra; `passa` marca código legítimo que o gate não pode acusar.
 // `espera` cobra a lista inteira: quantas linhas de cada regra e arquivo, o que elas dizem, e nenhuma outra.
 // `confere` faz a própria verificação e devolve os problemas que achou.
+import fs from 'node:fs'
+import path from 'node:path'
 import { RAIZ } from '../lib/copia.mjs'
 import { lerDiagnosticos, unirDiagnosticos } from './diagnosticos.mjs'
+import { conferirMerge } from './merge.mjs'
 import { conferirProgramas } from './programas.mjs'
 import { analisar } from './simbolos.mjs'
 
@@ -17,6 +20,14 @@ const passa = (regra, nome, arquivo, codigo) => ({ ...um(regra, nome, arquivo, c
 const teste = 'api/src/services/caso.test.ts'
 const testeQueUsa = "import { expect, it } from 'vitest'\nimport { f } from './caso'\nit('usa', () => expect(typeof f).toBe('function'))\n"
 const testeCom = (codigo) => `import { expect, it } from 'vitest'\n${codigo}it('soma', () => expect(1 + 1).toBe(2))\n`
+/** Um json do projeto com a mudança que o caso precisa. */
+const jsonCom = (arquivo, mudar) => {
+  const conteudo = JSON.parse(fs.readFileSync(path.join(RAIZ, arquivo), 'utf8'))
+  mudar(conteudo)
+  return { [arquivo]: JSON.stringify(conteudo, null, 2) }
+}
+// Nomes que o knip sozinho dá como entrada (scripts/gates/knip.mjs).
+const SO_PELO_NOME = ['api/server.js', 'api/src/services/__mocks__/caso.ts', 'api/src/services/caso.bench.ts', 'api/src/services/caso.benchmark.mts', 'api/src/services/caso.test-d.ts', 'api/src/vite-env.d.ts', 'api/test/caso.spec-d.ts', 'web/server.js', 'web/src/vite-env.d.ts']
 const erroDeTipo = "\nconst tempo: number = 'lento'\nvoid tempo\n"
 
 // Valor que chega por caminho indireto: a lista de G5, G6, G7 e G15 tem de ser exatamente a de `diz`, com a regra em cada trecho.
@@ -346,6 +357,13 @@ export const CASOS = [
   { regra: 'G10', nome: 'par opcional citado para o Vitest', passa: true, dependencia: ['api', 'devDependencies', 'jsdom'], arquivos: { [teste]: `// @vitest-environment jsdom\n${testeCom('')}` } },
   { regra: 'G10', nome: 'par obrigatório de outra dependência', passa: true, dependencia: ['api', 'devDependencies', 'vite'] },
   { regra: 'G10', nome: 'compilador de css com arquivo em uso', passa: true, dependencia: ['web', 'devDependencies', 'sass'], arquivos: { 'web/src/caso.scss': 'a { b { color: red } }\n' }, acrescenta: { 'web/src/main.tsx': "\nimport './caso.scss'\n" } },
+  { regra: 'G10', nome: 'arquivo que só tem o nome que uma ferramenta procuraria', arquivos: Object.fromEntries(SO_PELO_NOME.map((arquivo) => [arquivo, 'export const x = 1\n'])), espera: SO_PELO_NOME.map((cita) => ({ regra: 'G10', cita, diz: [cita.endsWith('.d.ts') ? 'export sem uso: x' : 'arquivo sem uso'] })) },
+  { regra: 'G10', nome: 'bench com o Vitest sem include', arquivos: { 'api/vitest.config.mts': "import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({})\n", 'api/src/services/caso.bench.ts': 'export const x = 1\n' }, espera: [{ regra: 'G10', cita: 'api/src/services/caso.bench.ts', diz: ['arquivo sem uso'] }] },
+  { regra: 'G10', nome: 'bench e mock no front, com o Vitest sem configuração', dependencia: ['web', 'devDependencies', 'vitest'], arquivos: { 'web/src/caso.test.ts': testeCom(''), 'web/src/caso.bench.ts': 'export const x = 1\n', 'web/src/__mocks__/caso.ts': 'export const x = 1\n' }, espera: ['web/src/__mocks__/caso.ts', 'web/src/caso.bench.ts'].map((cita) => ({ regra: 'G10', cita, diz: ['arquivo sem uso'] })) },
+  { regra: 'G10', nome: 'declarações do Vite, sem export', passa: true, arquivos: { 'web/src/vite-env.d.ts': '/// <reference types="vite/client" />\ninterface ImportMetaEnv {\n  readonly VITE_CASO: string\n}\n' } },
+  { regra: 'G10', nome: 'mock do Vitest listado no knip.json', passa: true, arquivos: { [servico]: 'export const f = () => 1\n', 'api/src/services/__mocks__/caso.ts': 'export const f = () => 2\n', [teste]: `import { vi } from 'vitest'\n${testeQueUsa}vi.mock('./caso')\n`, ...jsonCom('api/knip.json', (knip) => (knip.vitest = { entry: ['src/**/__mocks__/*.ts'] })) } },
+  { regra: 'G10', nome: 'server.js que um script npm roda', passa: true, arquivos: { 'api/server.js': 'process.exit(0)\n', ...jsonCom('api/package.json', ({ scripts }) => (scripts.servir = 'node server.js')) } },
+  { regra: 'G10', nome: 'prisma citado só pela subida', passa: true, arquivos: { 'api/test/integration/setup.ts': 'export default function setup() {}\n' } },
 
   {
     regra: 'G10',
@@ -467,6 +485,9 @@ export const CASOS = [
     nome: 'programas gerados: nenhuma violação passa sem ser vista',
     confere: async () => (await conferirProgramas()).problemas,
   },
+
+  // O hook, e não uma regra: G1 é a que o merge quebra.
+  { regra: 'G1', nome: 'erro de tipo que só aparece no merge de dois ramos', confere: conferirMerge },
 
   { regra: 'G11', nome: 'exemplo versionado', patch: 'G11-endereco-fixo.patch', cita: 'api/src/services/exemplo-g11.ts' },
   { regra: 'G12', nome: 'exemplo versionado', patch: 'G12-prisma-fora-do-repositorio.patch', cita: 'api/src/jobs/exemplo-g12.ts' },

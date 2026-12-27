@@ -105,7 +105,7 @@ git apply -R exemplos-de-violacao/G11-endereco-fixo.patch
 
 ### Hook e teste dos gates
 
-O hook `.githooks/pre-commit` roda tipo, lint e as demais regras, menos G3 e G10, sobre o que está no índice do Git. A subida o ativa.
+O hook `.githooks/pre-commit` roda tipo, lint e as demais regras, menos G3 e G10, sobre o que está no índice do Git. No commit de um merge sem conflito, o Git chama o `.githooks/pre-merge-commit`, que roda as mesmas. A subida ativa os dois.
 
 Os próprios gates são testados de duas formas: o kit do repositório base e uma bateria maior, com as mesmas regras quebradas de outros jeitos:
 

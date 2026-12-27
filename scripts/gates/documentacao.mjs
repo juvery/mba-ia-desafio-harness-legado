@@ -79,8 +79,12 @@ export function verificarDocumentacao(raiz) {
   // Clone raso não tem o histórico: ali não dá para conferir os commits.
   if (existe('docs/incidentes.md') && git('rev-parse', '--is-shallow-repository').stdout.trim() === 'false') {
     const commits = [...ler('docs/incidentes.md').matchAll(/`([0-9a-f]{7,40})`/g)].map((m) => m[1])
+    // Num merge, o commit citado pode chegar pelo outro lado. No hook do merge o MERGE_HEAD ainda não existe: o Git diz quem entra em GITHEAD_<hash>.
+    const pendente = path.resolve(raiz, git('rev-parse', '--git-path', 'MERGE_HEAD').stdout.trim())
+    const entrando = Object.keys(process.env).filter((nome) => nome.startsWith('GITHEAD_')).map((nome) => nome.slice('GITHEAD_'.length))
+    if (fs.existsSync(pendente)) entrando.push(...fs.readFileSync(pendente, 'utf8').trim().split('\n'))
     for (const commit of new Set(commits)) {
-      if (git('merge-base', '--is-ancestor', commit, 'HEAD').status !== 0) acusar('docs/incidentes.md', `o commit ${commit} não está no histórico desta branch`)
+      if (!['HEAD', ...entrando].some((ponta) => git('merge-base', '--is-ancestor', commit, ponta).status === 0)) acusar('docs/incidentes.md', `o commit ${commit} não está no histórico desta branch`)
       else if (!git('show', '--name-only', '--format=', commit).stdout.split('\n').some((a) => DO_HARNESS.test(a))) acusar('docs/incidentes.md', `o commit ${commit} não mexe no harness`)
     }
   }
